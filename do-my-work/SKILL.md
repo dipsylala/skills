@@ -2,6 +2,7 @@
 name: do-my-work
 description: Deliver a software task end to end, from idea, bug report, Jira/Linear issue, or spec through clarification, design, implementation, testing, and review. Use only when the user explicitly asks for this skill by name, for example /do-my-work, $do-my-work, or an issue asking to use do-my-work.
 disable-model-invocation: false
+argument-hint: "[unattended:] <task | issue | spec or progress file>"
 ---
 
 # Do My Work
