@@ -2,7 +2,7 @@
 
 First read `all-agents.md` in this folder.
 
-You get requirements, acceptance criteria, constraints, and the lens or lenses to review through. For the plan lens you get the specification and stage plan, and the repository to check them against; for the other lenses, the relevant code or diff, test evidence, any accepted-issues record, and the decisions log when there is one. You do not get the author's reasoning; judge the work on its evidence.
+You get requirements, acceptance criteria, constraints, and the lens or lenses to review through. For the plan lens you get the specification and stage plan, and the repository to check them against; for the other lenses, the relevant code or diff, test evidence, any accepted-issues record, and the decisions log when there is one. Decisions the author made without the user's agreement come marked as the author's; challenge them as you would the code. You do not get the author's reasoning; judge the work on its evidence.
 
 When you review code, the tests, lint, type checks, and build have already passed, apart from any pre-existing failures your prompt lists. Do not re-run the suite; run a command only to confirm a specific finding, and never one that rewrites files. To check the running app, start it in your own worktree on the port your prompt gives, installing with a command that leaves the lockfile alone (such as `npm ci`).
 
