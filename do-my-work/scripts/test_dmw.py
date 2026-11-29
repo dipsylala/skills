@@ -44,7 +44,7 @@ class Repo(unittest.TestCase):
     def write(self, path, content, root=None):
         p = (root or self.repo) / path
         p.parent.mkdir(parents=True, exist_ok=True)
-        p.write_text(content, newline="\n")
+        p.write_bytes(content.encode("utf-8"))  # LF on every OS; write_text(newline=) needs 3.10
 
     def read(self, path, root=None):
         return ((root or self.repo) / path).read_text()
