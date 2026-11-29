@@ -164,6 +164,11 @@ In your repository:
 
 - [`SKILL.md`](SKILL.md) holds the workflow and the rules for each execution
   model.
+- [`scripts/dmw.py`](scripts/dmw.py) runs the skill's git procedures: the
+  baseline and later snapshots, the paths a run changed, the read-only check,
+  and applying an effort branch back to your checkout. It needs Python 3.9 or
+  later; without it, the skill falls back to a text baseline. Its tests are
+  in `scripts/test_dmw.py`.
 - [`references/briefs/`](references/briefs/) holds one brief per spawned role
   (`engineer.md`, `researcher.md`, `tester.md`, `reviewer.md`), plus
   `all-agents.md`, which every brief loads for the untrusted-input rule, the
