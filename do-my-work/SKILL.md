@@ -61,12 +61,12 @@ If a spec or tickets already exist for this effort, use them as the specificatio
 
 A multi-stage project's specification gets a spec review before the user approves it (`multi-stage.md`, "Spec review").
 
-Present the requirements summary and proposed approach before substantial implementation. Proceed when requirements are clear and no decision requiring approval remains; what you presented is the agreed specification. Otherwise, and always for a multi-stage project's specification, wait for the user's approval; what they approve is the agreed specification.
+Present the requirements summary and proposed approach in a message to the user before substantial implementation, even when you will not wait for a reply; a decision that appears only in your own reasoning is not agreed. Proceed when requirements are clear and no decision requiring approval remains; what you presented is the agreed specification. Otherwise, and always for a multi-stage project's specification, wait for the user's approval; what they approve is the agreed specification.
 
 Separate agreed requirements and acceptance criteria from technical decisions and open assumptions. The agreed specification is the implementation contract; do not alter it to match the code.
 
 - Obtain approval for material scope changes, consequential architectural choices, destructive actions, and unresolved decisions affecting the outcome.
-- Whatever the size of the change, also obtain approval before any always-ask action (the list you read in step 1) and before settling an assumption that is really a product or business decision.
+- Whatever the size of the change, also obtain approval before any always-ask action (the list you read in step 1) and before settling an assumption that is really a product or business decision. Who can reach a server or endpoint the change adds, and which addresses or files it may fetch or open on a caller's behalf, are such decisions unless the project's existing access rules already settle them.
 - Dependencies, schema migrations, CI, deployment, or hosting configuration, and authentication, authorisation, or payment changes that the approved specification names are approved with it.
 - Tell the user about any departure from the approved specification in your next message, not only in the progress file.
 - Routine implementation choices need no additional approval; do not seek approval merely to be safe.
