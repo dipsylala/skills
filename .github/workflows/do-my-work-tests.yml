@@ -1,0 +1,41 @@
+name: do-my-work tests
+
+on:
+  pull_request:
+    paths: [do-my-work/scripts/**, .github/workflows/do-my-work-tests.yml]
+  push:
+    branches: [main]
+    paths: [do-my-work/scripts/**, .github/workflows/do-my-work-tests.yml]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: dmw.py tests (${{ matrix.name }})
+    runs-on: ${{ matrix.os }}
+    container: ${{ matrix.container }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # dmw.py promises Python 3.9 or later; the slim image has no git, so install it
+          - name: Python 3.9, Linux
+            os: ubuntu-latest
+            container: python:3.9-slim
+          - name: latest Python, Windows
+            os: windows-latest
+          # /tmp is a symlink on macOS, which tests path resolution
+          - name: latest Python, macOS
+            os: macos-latest
+    steps:
+      - name: Install git
+        if: matrix.container
+        run: apt-get update && apt-get install -y --no-install-recommends git
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        if: ${{ !matrix.container }}
+        with:
+          python-version: "3.x"
+      - name: Run the tests
+        run: python -m unittest do-my-work/scripts/test_dmw.py
