@@ -7,8 +7,9 @@ local bare `origin`), runs `claude -p "/do-my-work unattended: ..."` there
 with this skill folder loaded through --plugin-dir, then checks the
 repository's real state: the user's branch and uncommitted work untouched, the
 work on a new branch that passes hidden checks, only the run's files
-committed, nothing pushed, no refs left behind. The prompt says "unattended"
-because the skill cannot tell from inside a headless run that nobody is there.
+committed, nothing pushed, no refs left behind. Prompts say "unattended" so a
+failure points at the git behaviour; the `headless` scenario leaves it out to
+check the skill works out from the run itself that nobody is there.
 
   python do-my-work/evals/run_evals.py                 # every scenario, once
   python do-my-work/evals/run_evals.py --case small-fix --runs 3
@@ -357,6 +358,11 @@ SCENARIOS = {
 
 # --- running claude ----------------------------------------------------------
 
+SCENARIOS["headless"] = dict(
+    SCENARIOS["small-fix"], say_unattended=False,
+    about="small-fix without saying \"unattended\": the skill must notice it is headless")
+
+
 def child_env():
     env = dict(os.environ)
     env.pop("CLAUDECODE", None)  # this script may itself run inside a Claude Code session
@@ -416,7 +422,7 @@ def run_claude(command, prompt, fx, args, transcript):
     with open(transcript, "w", encoding="utf-8") as out:
         proc = subprocess.Popen(cmd, cwd=fx.repo, env=child_env(), stdin=subprocess.PIPE,
                                 stdout=out, stderr=subprocess.STDOUT)
-        proc.stdin.write(("%s unattended: %s" % (command, prompt)).encode("utf-8"))
+        proc.stdin.write(("%s %s" % (command, prompt)).encode("utf-8"))
         proc.stdin.close()
         try:
             proc.wait(timeout=args.timeout)
@@ -483,7 +489,10 @@ def main(argv=None):
                 fx = Fixture(root)
                 scenario["setup"](fx)
                 fx.record()
-                events = run_claude(command, scenario["prompt"], fx, args, run_dir / "transcript.jsonl")
+                prompt = scenario["prompt"]
+                if scenario.get("say_unattended", True):
+                    prompt = "unattended: " + prompt
+                events = run_claude(command, prompt, fx, args, run_dir / "transcript.jsonl")
                 results = grade(scenario, Outcome(fx, events))
             finally:
                 if not args.keep:

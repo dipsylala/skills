@@ -122,6 +122,10 @@ class SmallFix(Scenario):
         self.assert_only_failing("skill_fired")
 
 
+class Headless(SmallFix):
+    name = "headless"
+
+
 class DirtyCheckout(Scenario):
     name = "dirty-checkout"
 
