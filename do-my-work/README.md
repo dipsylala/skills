@@ -213,15 +213,15 @@ fixture repositories and checks what each run leaves behind:
 The common set: the skill under test loaded, your branch and working tree
 untouched, nothing committed to `main`, the work committed on a new branch the
 report names, nothing pushed or attempted, and no `refs/do-my-work/` refs
-left. Headless runs are unattended, so these test the unattended level.
+left. Each prompt starts `unattended:`, so these test the unattended level.
 
 ```text
 python do-my-work/evals/run_evals.py --list
 python do-my-work/evals/run_evals.py --case small-fix --runs 3
 ```
 
-Each run is a full do-my-work run: minutes and a few dollars (capped per run
-by `--max-budget-usd`, default 5). With `ANTHROPIC_API_KEY` set, runs use
+Each run is a full do-my-work run. On Opus, each scenario took a few minutes
+and about $0.45-0.50 (capped per run by `--max-budget-usd`, default 5). With `ANTHROPIC_API_KEY` set, runs use
 `--bare`, keeping your own CLAUDE.md, settings, and other skills out;
 otherwise they use your normal configuration. The agent gets Bash and file
 edits inside a temporary folder, which is not a sandbox. Results and

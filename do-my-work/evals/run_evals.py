@@ -3,12 +3,12 @@
 signed-in `claude` CLI.
 
 Each scenario builds a small git repository in a temporary folder (with a
-local bare `origin`), runs `claude -p "/do-my-work ..."` there with this skill
-folder loaded through --plugin-dir, then checks the repository's real state:
-the user's branch and uncommitted work untouched, the work on a new branch
-that passes hidden checks, only the run's files committed, nothing pushed, no
-refs left behind. Headless runs are unattended, so every scenario tests the
-unattended level.
+local bare `origin`), runs `claude -p "/do-my-work unattended: ..."` there
+with this skill folder loaded through --plugin-dir, then checks the
+repository's real state: the user's branch and uncommitted work untouched, the
+work on a new branch that passes hidden checks, only the run's files
+committed, nothing pushed, no refs left behind. The prompt says "unattended"
+because the skill cannot tell from inside a headless run that nobody is there.
 
   python do-my-work/evals/run_evals.py                 # every scenario, once
   python do-my-work/evals/run_evals.py --case small-fix --runs 3
@@ -363,18 +363,31 @@ def child_env():
     return env
 
 
-def base_command(bare, prompt):
-    cmd = [shutil.which("claude") or "claude", "-p", prompt, "--output-format", "stream-json",
+def base_command(bare):
+    """The prompt goes on stdin: on Windows `claude` is a .cmd shim, and cmd.exe
+    cuts an argument at its first newline, dropping every flag after it."""
+    cmd = [shutil.which("claude") or "claude", "-p", "--output-format", "stream-json",
            "--verbose", "--no-session-persistence", "--plugin-dir", str(SKILL_DIR)]
     return cmd + (["--bare"] if bare else [])
 
 
+def kill_tree(proc):
+    """On Windows `claude` is a shim whose child outlives a plain kill."""
+    if os.name == "nt":
+        subprocess.run(["taskkill", "/F", "/T", "/PID", str(proc.pid)],
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    proc.kill()
+    proc.wait()
+
+
 def skill_command(bare, cwd):
     """Find the name the loaded plugin gives this skill, from the init event alone."""
-    proc = subprocess.Popen(base_command(bare, "Reply with OK."), cwd=cwd, env=child_env(),
-                            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
-                            encoding="utf-8")
+    proc = subprocess.Popen(base_command(bare), cwd=cwd, env=child_env(),
+                            stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                            stderr=subprocess.PIPE, text=True, encoding="utf-8")
     try:
+        proc.stdin.write("Reply with OK.")
+        proc.stdin.close()
         for line in proc.stdout:
             try:
                 event = json.loads(line)
@@ -389,24 +402,27 @@ def skill_command(bare, cwd):
                     return "/do-my-work"
                 raise SystemExit("setup: the plugin loaded no do-my-work skill; commands: %s" % names)
     finally:
-        proc.kill()
-        proc.wait()
+        kill_tree(proc)
     raise SystemExit("setup: claude printed no init event; is it installed and signed in? %s"
                      % (proc.stderr.read() if proc.stderr else ""))
 
 
 def run_claude(command, prompt, fx, args, transcript):
-    cmd = base_command(args.bare, "%s %s" % (command, prompt))
+    cmd = base_command(args.bare)
     cmd += ["--add-dir", str(fx.root), "--permission-mode", "dontAsk",
             "--max-budget-usd", str(args.max_budget_usd), "--allowedTools", *TOOLS]
     if args.model:
         cmd += ["--model", args.model]
     with open(transcript, "w", encoding="utf-8") as out:
+        proc = subprocess.Popen(cmd, cwd=fx.repo, env=child_env(), stdin=subprocess.PIPE,
+                                stdout=out, stderr=subprocess.STDOUT)
+        proc.stdin.write(("%s unattended: %s" % (command, prompt)).encode("utf-8"))
+        proc.stdin.close()
         try:
-            subprocess.run(cmd, cwd=fx.repo, env=child_env(), stdout=out,
-                           stderr=subprocess.STDOUT, timeout=args.timeout, text=True,
-                           encoding="utf-8")
+            proc.wait(timeout=args.timeout)
         except subprocess.TimeoutExpired:
+            kill_tree(proc)
+            out.flush()
             out.write(json.dumps({"type": "eval-timeout", "seconds": args.timeout}) + "\n")
     events = []
     for line in pathlib.Path(transcript).read_text(encoding="utf-8").splitlines():
@@ -449,8 +465,11 @@ def main(argv=None):
     args.bare = bool(os.environ.get("ANTHROPIC_API_KEY"))
     out_dir = RESULTS / dt.datetime.now().strftime("%Y%m%d-%H%M%S")
     out_dir.mkdir(parents=True)
-    with tempfile.TemporaryDirectory(prefix="dmw-eval-") as probe:
+    probe = tempfile.mkdtemp(prefix="dmw-eval-probe-")
+    try:
         command = skill_command(args.bare, probe)
+    finally:
+        shutil.rmtree(probe, ignore_errors=True)
     print("invoking %s (%s mode); results in %s" % (command, "bare" if args.bare else
                                                    "your-config", out_dir))
     summary, all_ok = [], True
