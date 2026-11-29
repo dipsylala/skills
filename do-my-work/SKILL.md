@@ -130,6 +130,7 @@ Report what changed, each acceptance criterion with the evidence that it is met 
 - With more than ten acceptance criteria, put the criterion-by-criterion evidence in a table in the progress file (creating one in the effort's artifact folder if there is none), link it, and list in the report only the criteria not met.
 - Delete the `refs/do-my-work/` refs this run created (`git update-ref -d <ref>`) without asking, at every level. Keep only those an offered review still needs and, when stopping before the run finishes, those the progress file needs to resume (a multi-stage run keeps its first session's baseline ref until the run finishes); name each ref you keep and why.
 - List the worktrees and branches this run created and offer to remove them.
+- When the run stalled, was blocked, or met a rule of this skill that did not fit the task, offer `/retro` when installed.
 
 Commits:
 
@@ -137,6 +138,7 @@ Commits:
 - Keep files you or your runtime wrote only to work in this session, such as `.claude/launch.json` for a preview server, out of every commit unless the user asks for them.
 - In a repository that existed before the run, bring work into the user's branch, push, or open a PR only when the user or the project instruction files (such as `AGENTS.md`, `CLAUDE.md`, or `.github/copilot-instructions.md`) ask for it; otherwise leave work in their checkout uncommitted, and say where the work is: their checkout, or the branch that holds it. Offer `/pr` for the PR body when installed.
 - When this run created any branch, follow `multi-stage.md`, "Bringing the branch back", before pushing it, opening a PR from it, bringing it into the user's branch, or finishing: such a branch may hold the user's uncommitted changes.
+- After pushing or opening a PR, read its CI checks where the runtime can (`gh pr checks`, or the runtime's own view), waiting for those still running unless you stop early (step 6, "Stopping early"). Fix a failure this run caused as step 6 says, and report each check's result, naming any failure you show predates the run and any check still running when you stop.
 - Whenever you commit in the user's own checkout, commit only paths this run changed: those `dmw.py changed-paths <baseline>` lists and that this run wrote. Ask before committing any other path on that list (such as output from step 1's checks or a file the user edited during the run), and before committing a path it marks `[user-changed]`, which also holds the user's own uncommitted changes. Add new files with `git add <path>`, then commit with `git commit -- <paths>`, which leaves anything else the user staged out of the commit. In a worktree this run created, commit its changes; the baseline does not describe it.
 
 For issue-backed work, offer an approved completion comment or design/code references via an available write integration. Never automatically transition or close the ticket.
