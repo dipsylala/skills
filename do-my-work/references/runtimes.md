@@ -1,6 +1,6 @@
 # Runtime capabilities
 
-At step 1, check what this runtime can do by looking at your own tools and settings, not by the client's name. The execution models in step 4 depend on it. For multi-stage work, record the result in the progress file.
+Before you choose model B or C, spawn any agent, run a review the skill requires, or create a worktree, check what this runtime can do by looking at your own tools and settings, not by the client's name. The execution models in step 4 depend on it. For multi-stage work, record the result in the progress file.
 
 | Capability | How to tell | Without it |
 | --- | --- | --- |

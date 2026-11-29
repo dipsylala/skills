@@ -10,8 +10,8 @@ are genuinely independent.
 The skill runs only when you ask for it by name: `/do-my-work`, `$do-my-work`,
 or an issue asking a cloud coding agent to use do-my-work. It is written for
 any client that supports Agent Skills, such as Claude Code, Codex, GitHub
-Copilot, Cursor, and Gemini CLI (now Antigravity CLI). At the start of each run
-it checks what the client can do (spawn subagents, run them in parallel,
+Copilot, Cursor, and Gemini CLI (now Antigravity CLI). Before it plans a team,
+a required review, or a worktree, it checks what the client can do (spawn subagents, run them in parallel,
 isolate their files, choose a model per agent, ask you questions) and adapts;
 [`references/runtimes.md`](references/runtimes.md) lists those capabilities and
 what to do without each.
@@ -120,7 +120,6 @@ runs ask nothing; they record assumptions and leave held actions undone (see
 | A. Solo implementer | Small, clear, tightly bounded changes |
 | B. Implementer with specialists | One coherent task that gains from isolated research, testing, or review |
 | C. Director with engineering team | Several genuinely parallel workstreams with clear ownership |
-| D. Subordinate director | Exceptional: a separately bounded programme inside a larger effort |
 
 Say **checkpoint** at any time for progress, blockers, and whether the team is
 paying off.
@@ -178,19 +177,24 @@ In your repository:
 - [`references/competing-hypotheses.md`](references/competing-hypotheses.md) is
   the debugging procedure for bugs whose cause stays unclear.
 - [`references/autonomy.md`](references/autonomy.md) sets what each autonomy
-  level changes at every point where the skill would ask or wait.
+  level changes at every point where the skill would ask or wait, loaded only
+  when the run is not plainly interactive.
 - [`references/runtimes.md`](references/runtimes.md) lists the runtime
   capabilities the skill checks, the fallback for each, and notes on the main
-  clients.
+  clients, loaded before any team, required review, or worktree.
 - [`references/director.md`](references/director.md) holds the rules for
-  running a parallel engineering team (model C) and a subordinate director
-  (model D), loaded only when one is chosen.
+  running a parallel engineering team (model C), loaded only when it is
+  chosen.
 - [`references/briefing.md`](references/briefing.md) sets what every spawn
   prompt contains, how reports are acted on, the read-only check, and model
   choice, loaded before the first agent is spawned.
+- [`references/reviews.md`](references/reviews.md) sets review lenses, what
+  each reviewer gets, and how findings are handled, loaded only when a review
+  runs.
 - [`references/multi-stage.md`](references/multi-stage.md) covers the effort
-  branch, the progress file, stage-end checks, and stopping and resuming,
-  loaded only for multi-stage work.
+  branch, the spec review, the progress file, stage-end checks, stopping and
+  resuming, and bringing a branch back, loaded only for multi-stage work or a
+  branch that holds your uncommitted changes.
 
 ## Design choices
 
