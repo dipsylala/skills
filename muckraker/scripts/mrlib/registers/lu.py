@@ -121,8 +121,9 @@ def lu_report(rcs, quarters=12, workers=4, save=None, fetcher=None, streamer=Non
     if save and saved:
         with open(save, "w", encoding="utf-8") as f:
             f.write("<CdbExtract>\n" + "\n".join(saved) + "\n</CdbExtract>\n")
+    covered_to = max((_quarter_end(q) for q, _, _ in files), default=None)
     for r in wanted:
-        records = list(_lu_company(r, hits[r], today))
+        records = list(_lu_company(r, hits[r], today, covered_to))
         yield from records
         yield {"type": "lu_summary", "rcs": r, "years": len({d["end"] for d in hits[r]}),
                "flags": sum(x["type"] == "lu_flag" for x in records), "quarters_searched": [q for q, _, _ in files],
@@ -131,8 +132,17 @@ def lu_report(rcs, quarters=12, workers=4, save=None, fetcher=None, streamer=Non
                        "searched are missing; raise --quarters to look further back"}
 
 
-def _lu_company(rcs, hits, today):
-    """One company's lu_accounts_filed, lu_accounts_year and lu_flag records from its declarations."""
+def _quarter_end(q):
+    """The last day of a quarter named like "2026q3"; None for another name."""
+    m = re.fullmatch(r"(\d{4})q([1-4])", q or "")
+    if not m:
+        return None
+    return uk._add_months(dt.date(int(m.group(1)), 3 * int(m.group(2)) - 2, 1), 3) - dt.timedelta(days=1)
+
+
+def _lu_company(rcs, hits, today, covered_to=None):
+    """One company's lu_accounts_filed, lu_accounts_year and lu_flag records from its declarations, and a
+    flag for the year after the latest one filed when its deadline has passed inside the quarters searched."""
     years = {}
     for d in sorted(hits, key=lambda d: (d["end"] or "", d["deposited"] or "")):
         years.setdefault(d["end"], []).append(d)
@@ -158,6 +168,21 @@ def _lu_company(rcs, hits, today):
         yield {"type": "lu_accounts_year", "rcs": rcs, "year_end": end, "currency": decls[-1]["currency"], **figures,
                "quotes": labels, "url": decls[-1]["url"]}
     latest = max(years) if years else None
+    latest_end = uk._date(latest) if latest else None
+    if latest_end and covered_to:
+        next_end = uk._add_months(latest_end, 12)
+        next_due = uk._add_months(next_end, LU_DUE_MONTHS)
+        if next_due <= min(covered_to, today):
+            yield {"type": "lu_flag", "rcs": rcs, "flag": "accounts not filed", "severity": "major",
+                   "year_end": next_end.isoformat(), "due": next_due.isoformat(),
+                   "days_overdue": (min(covered_to, today) - next_due).days, "recent": True,
+                   "latest_filed_year_end": latest,
+                   "rule": "accounts are due within 7 months of the year end; none was deposited for this year in "
+                           "the quarters searched, which run past its deadline",
+                   "note": "a company put into liquidation or struck off stops filing: check its status and RESA "
+                           "notices on lbr.lu before calling it overdue (either way it is a red flag: a status "
+                           "other than active, or overdue accounts)",
+                   "url": years[latest][-1]["url"]}
     if latest:
         equity = next((d["figures"].get("equity") for d in reversed(years[latest]) if "equity" in d["figures"]), None)
         if equity is not None and equity < 0:

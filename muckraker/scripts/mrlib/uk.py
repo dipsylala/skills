@@ -248,8 +248,10 @@ def ch_report(number, ch, max_filings=200, today=None, list_filings=25):
                "persons_entitled": [x.get("name") for x in c.get("persons_entitled") or []],
                "classification": (c.get("classification") or {}).get("description"),
                "charge_code": c.get("charge_code"), "url": f"{web}/charges"}
+    case_types = []
     if p.get("has_insolvency_history"):
         for case in (ch.get(f"/company/{number}/insolvency") or {}).get("cases", []):
+            case_types.append(case.get("type"))
             yield {"type": "ch_insolvency", "case_type": case.get("type"),
                    "dates": {d.get("type"): d.get("date") for d in case.get("dates") or []},
                    "practitioners": [x.get("name") for x in case.get("practitioners") or []],
@@ -308,9 +310,12 @@ def ch_report(number, ch, max_filings=200, today=None, list_filings=25):
                                "(Overseas Companies Regulations 2009, reg. 4); the register's creation date is the opening date",
                        "quote": quote, "url": page_url}
         if GAZETTE_FORMS_RE.match(f.get("type") or ""):
-            counts["major"] += 1
-            yield {"type": "ch_flag", "flag": "gazette notice", "severity": "major", "form": f.get("type"), "filed": f.get("date"),
-                   "description": describe_filing(f), "quote": quote, "url": page_url}
+            wind_down = solvent_wind_down(f.get("type"), case_types)
+            if not wind_down:
+                counts["major"] += 1
+            yield {"type": "ch_flag", "flag": "gazette notice", "severity": "minor" if wind_down else "major",
+                   "form": f.get("type"), "filed": f.get("date"), "description": describe_filing(f),
+                   **({"rule": wind_down} if wind_down else {}), "quote": quote, "url": page_url}
     yield {"type": "ch_summary", "company_number": number, "officers": len(officers), "pscs": len(pscs),
            "psc_statements": len(statements), "filings_read": min(len(filings), max_filings),
            "major_flags": counts["major"] + overdue, "minor_late_filings": counts["minor"],
@@ -635,6 +640,18 @@ def _name_tokens(name):
 
 
 SOLVENT_CASES = {"members-voluntary-liquidation"}  # a solvent winding-up, routine for group subsidiaries
+
+
+def solvent_wind_down(form, case_types):
+    """Why a gazette notice is a solvent wind-down rather than distress, or None: the final dissolution (GAZ2)
+    of a company whose only insolvency cases are members' voluntary liquidations, or a voluntary strike-off's
+    notices (GAZ1(A), GAZ2(A), which the register describes as "voluntary") with no insolvency case."""
+    form = (form or "").upper()
+    if form == "GAZ2" and case_types and all(t in SOLVENT_CASES for t in case_types):
+        return "final dissolution after a members' (solvent) voluntary liquidation: a group closing a subsidiary"
+    if form in ("GAZ1(A)", "GAZ2(A)") and not case_types:
+        return "voluntary strike-off (the register calls the notice voluntary), with no insolvency case"
+    return None
 
 
 def insolvency_cases(ch, number):
