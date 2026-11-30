@@ -12,7 +12,7 @@ Find what has been reported about the company, with the emphasis on trouble.
 
 ## Spending
 
-Open at most ten articles in all, one per story where you can: the original report, then only a source that adds a fact the first one lacks. When a site refuses fetch tools (403, a bot check, a paywall), note it once under Gaps and do not open its other articles. The facts file's unconfirmed items get one search each: if it finds nothing, say so under Facts and move on.
+Open at most ten articles in all (one more is allowed for a CEO, CFO, chair, or co-founder change whose date decides whether it falls in the last 24 months), one per story where you can: the original report, then only a source that adds a fact the first one lacks. When a site refuses fetch tools (403, a bot check, a paywall), note it once under Gaps and do not open its other articles. The facts file's unconfirmed items get one search each: if it finds nothing, say so under Facts and move on.
 
 ## Weighing sources
 

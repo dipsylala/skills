@@ -16,4 +16,4 @@ RESA, the official gazette, on lbr.lu, for liquidation and other notices; REGINS
 
 ## Records from mr.py (`lu-<RCS number>.jsonl`, with the extract `cdb-<RCS>.xml`)
 
-A late-accounts `lu_flag` with `recent: true` and a negative-equity `lu_flag` are red flags; quote the `quotes` text and cite the extract file. Years deposited before the oldest quarter searched are missing (`--quarters 24` reaches further back).
+A late-accounts `lu_flag` with `recent: true`, an `accounts not filed` `lu_flag` (the year after the latest one filed, past its deadline inside the quarters searched), and a negative-equity `lu_flag` are red flags; for accounts not filed, first check lbr.lu or RESA for a liquidation or striking-off, which explains the gap but is itself a status other than active; quote the `quotes` text and cite the extract file. Years deposited before the oldest quarter searched are missing (`--quarters 24` reaches further back).

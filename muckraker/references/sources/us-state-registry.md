@@ -16,6 +16,8 @@ Each US state keeps its own register of companies and LLCs, usually run by the S
 
 ## Checks
 
+Spend about eight tool calls per entity after `mr.py us-states` and stop at twelve, listing what is left under Gaps: the state registers' browser forms and filing-history tabs take several calls each, and an entity's history rarely changes the dossier.
+
 1. **Profile:** registered name, entity number, entity type (corporation, LLC, partnership), status, formation date, state of formation, principal and mailing addresses, registered agent.
 2. **Status:** a status other than active or good standing: suspended, forfeited, revoked, delinquent, or administratively dissolved. In California, "Suspended - FTB" means the Franchise Tax Board suspended the entity for unpaid tax or unfiled returns.
 3. **Officers and managers:** the people the latest annual report or statement of information names (officers, directors, managers, managing members), with the filing date. Note a filing that is overdue.

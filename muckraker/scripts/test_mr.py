@@ -20,7 +20,7 @@ import zlib
 sys.path.insert(0, str(pathlib.Path(__file__).parent))
 import mr  # noqa: E402
 from mrlib import common, documents, gleif, registers, screening, sec, uk, us, verify, web  # noqa: E402
-from mrlib.registers import br, chz, dk, es, fi, fr, ie, il, lu, no, sg, vat  # noqa: E402
+from mrlib.registers import br, ca, chz, dk, es, fi, fr, ie, il, lu, no, sg, vat  # noqa: E402
 
 FIXTURES = pathlib.Path(__file__).parent / "fixtures"
 
@@ -2934,6 +2934,165 @@ class SwitzerlandRunFixes(unittest.TestCase):
                     + "<input name='javax.faces.ViewState' value='1'/></body></html>")
             out = list(verify.verify_reports([path], None, fetcher=lambda u: page))
         self.assertEqual(out[0]["result"], "js_page")
+
+
+def ca_page(status_html, filings, directors=("Jane Example",), isc=()):
+    """A Corporations Canada profile page cut down to the parts ca.parse_page reads, in the page's own markup,
+    with one of the hidden glossary modals that every real page carries."""
+    modal = ('<section id="annualfilingTwoInRowOverdue" class="mfp-hide modal-dialog modal-content overlay-def">'
+             '<h2 class="modal-title">Annual filings overdue</h2><p>Two consecutive annuals filings are overdue. '
+             'Corporations Canada has sent a notice of its intent to dissolve the corporation.</p></section>')
+    people = "".join(f'<li class="pad-bttm-md pad-rght-lg list-inline-block" ><b>{d}\n</b><br>1 Main St<br />'
+                     'Toronto ON<hr class="brdr-bttm"/></li>' for d in directors)
+    blocks = "".join(
+        f'<div class="mrgn-bttm-sm mrgn-tp-md"><div class="row data-display-group"><div class="col-sm-3">'
+        f'<p><span class="h3">{name}\n</span></p><p>1 Square<br />Montreal QC</p></div><div class="col-sm-9">'
+        '<p style=margin-top:-5px;><strong>Type of interest or control:</strong></p>'
+        '<p style=margin-top:-5px;>Owns, controls or directs 25% or more of shares </p>'
+        '<p><strong>This individual holds the shares:</strong></p><p style=margin-top:-5px;>Indirectly </p>'
+        '<p><strong>This individual is an individual with significant control over the corporation:</strong></p>'
+        '<p style=margin-top:-5px;>Jointly </p><p><strong>This individual holds:</strong></p>'
+        '<p style=margin-top:-5px;>More than 50% and up to 75% of the shares </p>'
+        f'<p><strong>Start date (YYYY-MM-DD):</strong></p><p style=margin-top:-5px;>{start}</p></div></div></div>'
+        for name, start in isc)
+    items = "".join(f'<li>{y} -\n<span class="text-{"success" if st == "Filed" else "danger"}"><b>{st}</b></span>'
+                    '</li>' for y, st in filings)
+    return ('<main><div class="row"><div class="col-sm-3  text-left"><b>Status:</b></div>'
+            f'<div class="col-sm-9 text-left">{status_html}</div></div>{modal}'
+            '<header><span class="h2">Directors</span></header><section class="panel-body"><ul>' + people
+            + '</ul></section><header class="panel-heading"><div class="row data-display-group"><div class="col-sm-6">'
+            '<span class="h2">Individuals with significant control</span></div><div class="col-sm-6">'
+            '<span><b>Last updated or confirmed (YYYY-MM-DD):</b> 2026-01-13</span></div></div></header>'
+            '<div><span class="h3 mrgn-rght-sm">Current individuals with significant control: 1</span></div>'
+            + blocks + '<header><span class="h2">Annual filings</span></header><b>Anniversary date (MM-DD):</b>'
+            '</div></div><div class="row"><div class="col-sm-12">\n 01-01\n</div></div>'
+            '<b>Status of annual filings:</b><ul class="list-styled">' + items + '</ul>'
+            '<span class="h2">Corporate history</span></main>')
+
+
+def ca_json(number, name, status, returns=(("2026", "2025-10-30"),), activities=()):
+    return json.dumps([{"corporationId": number, "act": "Canada Business Corporations Act", "status": status,
+                        "corporationNames": [{"CorporationName": {"name": name, "nameType": "Primary", "current": True,
+                                                                  "effectiveDate": "2024-01-01"}}],
+                        "adresses": [{"address": {"addressLine": ["1 Main St"], "city": "Toronto", "postalCode": "M5V",
+                                                  "provinceCode": "ON", "countryCode": "CA", "current": True}}],
+                        "directorLimits": {"minimum": 1, "maximum": 10}, "businessNumbers": {"businessNumber": "1"},
+                        "annualReturns": [{"annualReturn": {"annualMeetingdate": m, "yearOfFiling": y,
+                                                            "typeOfCorporation": "Non-distributing corporation with "
+                                                                                 "50 or fewer shareholders"}}
+                                          for y, m in returns],
+                        "activities": [{"activity": {"activity": a, "date": d, "amalgamatingCorporation": c}}
+                                       for a, d, c in activities]}, None])
+
+
+class CanadaRegister(unittest.TestCase):
+    def run_ca(self, number, api, page):
+        def get(url):
+            return api if "/api/corporations/" in url else page
+        return list(ca.ca_report(number, fetcher=get, sleep=lambda s: None))
+
+    def test_number_forms(self):
+        self.assertEqual(ca.corporation_number("1563495-4"), "15634954")
+        self.assertEqual(ca.corporation_number(" 15634954 "), "15634954")
+        self.assertIsNone(ca.corporation_number("Example Corp."))
+        self.assertIsNone(ca.corporation_number("1234 Canada Inc."))
+        self.assertEqual(ca.format_number("15634954"), "1563495-4")
+
+    def test_active_company_hidden_modal_is_not_a_flag(self):
+        page = ca_page("Active", [("2026", "Filed"), ("2025", "Filed")], ("Jane Example", "John Sample"),
+                       [("Pat Owner", "2024-01-01")])
+        api = ca_json("15634954", "Example Financial Corp.", "Active",
+                      activities=[("Amalgamation", "2024-01-01", "9540296")])
+        out = self.run_ca("1563495-4", api, page)
+        prof = out[0]
+        self.assertEqual((prof["type"], prof["number"], prof["number_formatted"], prof["anniversary"],
+                          prof["isc_confirmed"]), ("ca_profile", "15634954", "1563495-4", "01-01", "2026-01-13"))
+        self.assertEqual([r["name"] for r in out if r["type"] == "ca_director"], ["Jane Example", "John Sample"])
+        isc = next(r for r in out if r["type"] == "ca_isc")
+        self.assertEqual((isc["name"], isc["holds_shares"], isc["control"], isc["share_band"], isc["start"]),
+                         ("Pat Owner", "Indirectly", "Jointly", "More than 50% and up to 75% of the shares",
+                          "2024-01-01"))
+        self.assertEqual(next(r for r in out if r["type"] == "ca_activity")["amalgamating_corporation"], "9540296")
+        self.assertFalse([r for r in out if r["type"] == "ca_flag"])  # the modal's "overdue" text is ignored
+
+    def test_amalgamated_gives_successor(self):
+        page = ca_page('Inactive - Amalgamated into\n<a href="fdrlCrpDtls.html?corpId=17577761">Example Tech Inc.'
+                       '</a><br>\non 2026-01-01', [("2025", "Filed")])
+        out = self.run_ca("10041092", ca_json("10041092", "Example Tech Inc.", "Inactive - Amalgamated"), page)
+        succ = next(r for r in out if r["type"] == "ca_successor")
+        self.assertEqual((succ["successor_number"], succ["successor_name"], succ["successor_date"]),
+                         ("17577761", "Example Tech Inc.", "2026-01-01"))
+        self.assertFalse([r for r in out if r["type"] == "ca_flag"])
+
+    def test_dissolution_pending_and_overdue_filings(self):
+        status = ('<span class="red">Active - Dissolution Pending (Non-compliance)</span><br/>'
+                  '<a href="#annualfilingId" class="text-danger"><span class="text-danger">Annual filings overdue'
+                  '</span></a>')
+        page = ca_page(status, [("2026", "Overdue"), ("2025", "Overdue"), ("2024", "Filed")])
+        out = self.run_ca("8284083", ca_json("8284083", "Example HVAC Inc.",
+                                             "Active - Dissolution Pending (Non-compliance)"), page)
+        flags = [(r["severity"], r["quote"]) for r in out if r["type"] == "ca_flag"]
+        self.assertEqual(flags, [("major", "Active - Dissolution Pending (Non-compliance)"),
+                                 ("major", "2026 - Overdue")])
+
+    def test_one_overdue_filing_is_minor(self):
+        self.assertEqual([f[0] for f in ca.flags("Active", [{"year": "2026", "status": "Due to be filed"},
+                                                           {"year": "2025", "status": "Overdue"}])], ["minor"])
+        self.assertEqual([f[0] for f in ca.flags("Dissolved for non-compliance", [])], ["major"])
+        self.assertEqual(ca.flags("Inactive - Amalgamated", []), [])
+
+    def test_unknown_number(self):
+        out = self.run_ca("99999999", '["could not find corporation 99999999","Corporation 99999999 est inconnu."]',
+                          "")
+        self.assertEqual([r["type"] for r in out], ["ca_note"])
+
+    def test_name_search_streams_open_data(self):
+        rows = ["﻿Corporation number,Business number (BN),Corporate name - form 1,Corporate name - form 2,"
+                "Governing legislation,Status,Status Detail,Anniversary date,Year of last annual filing,"
+                "Date of last annual meeting,Street,Street 2,City/town,Province/territory,Country,Postal code,"
+                "Minimum number of directors,Maximum number of directors",
+                '15634954,887213023,Example Financial Corp.,,Canada Business Corporations Act,Active,,2024-01-01,'
+                '2026,2025-10-30,"400 - 80 Spadina Avenue",,Toronto,ON,CA,M5V 2J4,1,13',
+                "11111111,1,Examples Unrelated Inc.,,Canada Business Corporations Act,Active,,2020-01-01,2026,,"
+                "1 St,,Calgary,AB,CA,T2P,1,10",
+                "22222222,2,Example Payments Inc.,,Canada Business Corporations Act,Active,"
+                "Active - Dissolution Pending (non-compliance),2019-08-06,2024,,1 St,,Toronto,ON,CA,M5V,1,10"]
+
+        def streamer(url, on_line):
+            self.assertIn("active-cbca", url)
+            for r in rows:
+                on_line(r.encode("utf-8"))
+        out = list(ca.ca_report("Example", streamer=streamer))
+        cands = [(r["number"], r["status_detail"]) for r in out if r["type"] == "ca_candidate"]
+        self.assertEqual(cands, [("15634954", None), ("22222222", "Active - Dissolution Pending (non-compliance)")])
+        self.assertEqual(out[-1]["candidates"], 2)
+
+
+class RunFixesWealthsimple(unittest.TestCase):
+    def test_lu_flags_a_missing_year_past_its_deadline(self):
+        dataset = {"resources": [{"title": f"deposit-{q}.xml", "url": f"u/{q}"} for q in ("2026q3", "2024q3")]}
+        fy23 = cdb_block("B216954", "2023-12-31", "2024-07-16", [("Capitaux propres", "330810.20")])
+        out = list(lu.lu_report("B216954", fetcher=lambda u: json.dumps(dataset),
+                                streamer=lambda url, rcs: [fy23] if url == "u/2024q3" else [],
+                                today=dt.date(2026, 11, 30)))
+        missing = next(r for r in out if r.get("flag") == "accounts not filed")
+        self.assertEqual((missing["year_end"], missing["due"], missing["severity"]),
+                         ("2024-12-31", "2025-07-31", "major"))
+
+    def test_lu_does_not_flag_a_year_not_yet_due_in_the_quarters_read(self):
+        dataset = {"resources": [{"title": "deposit-2025q2.xml", "url": "u/2025q2"}]}
+        fy23 = cdb_block("B1", "2023-12-31", "2024-07-16", [("Capitaux propres", "1.00")])
+        out = list(lu.lu_report("B1", fetcher=lambda u: json.dumps(dataset), streamer=lambda url, rcs: [fy23],
+                                today=dt.date(2026, 11, 30)))
+        self.assertFalse([r for r in out if r.get("flag") == "accounts not filed"])  # 2025q2 ends before 31 Jul 2025
+
+    def test_gazette_after_solvent_wind_down_is_minor(self):
+        self.assertIn("members'", uk.solvent_wind_down("GAZ2", ["members-voluntary-liquidation"]))
+        self.assertIsNone(uk.solvent_wind_down("GAZ2", ["creditors-voluntary-liquidation"]))
+        self.assertIsNone(uk.solvent_wind_down("GAZ2", []))
+        self.assertIn("voluntary", uk.solvent_wind_down("GAZ2(A)", []))
+        self.assertIsNone(uk.solvent_wind_down("GAZ1", []))  # a compulsory strike-off notice stays major
+
 
 if __name__ == "__main__":
     unittest.main()

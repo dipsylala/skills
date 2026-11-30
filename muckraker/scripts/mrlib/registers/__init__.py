@@ -107,6 +107,24 @@ Without --fy-end, the year end comes from digitally filed accounts, or the deadl
   chz_unavailable     a part that could not be read: the profile, the search or the siblings
   chz_flag            deleted from the UID or commercial register, a liquidation date, or "in Liquidation" in the
                       name (major); a provisional entry or an ended VAT registration (review)""",
+    "ca": """records (Corporations Canada: the legacy JSON API and the profile page on ised-isde.canada.ca; a name
+search reads the daily open-data CSVs):
+  ca_profile          number (and number_formatted, GLEIF's hyphenated form), current and former names with
+                      dates, status and the page's status text, act, business number, registered office,
+                      director limits, type of corporation (distributing, more than 50 shareholders),
+                      anniversary date, date the ISC list was last confirmed
+  ca_successor        the corporation an amalgamated one became, with its number and date
+  ca_activity         incorporation, amalgamation (with each amalgamating corporation's number), amendment,
+                      continuance, with its date
+  ca_annual_return    a filed annual return: year, annual meeting date, type of corporation
+  ca_annual_filing    each year's filing status on the page (Filed, Overdue, Due to be filed), with a quote
+  ca_director         a current director's name (the page gives no appointment dates)
+  ca_isc              an individual with significant control: type of interest, direct or indirect, jointly,
+                      the share band, start date
+  ca_unavailable      a part that could not be read: the API, the profile page or an open-data file
+  ca_flag             dissolved, dissolution pending, discontinued, or two consecutive annual filings overdue
+                      (major); one annual filing overdue (minor); another inactive status (review)
+No accounts: federal corporations file annual returns, not financial statements.""",
 }
 
 # Record types several register commands share, printed by each command that has the case.

@@ -24,9 +24,9 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import mrlib  # noqa: E402
 from mrlib import common, documents, gleif, registers, screening, sec, uk, us, verify, web  # noqa: E402
-from mrlib.registers import br, chz, dk, es, fi, fr, ie, il, lu, no, sg, vat  # noqa: E402
+from mrlib.registers import br, ca, chz, dk, es, fi, fr, ie, il, lu, no, sg, vat  # noqa: E402
 
-MRLIB_VERSION = "3"  # bump with mrlib.VERSION whenever the two change together
+MRLIB_VERSION = "4"  # bump with mrlib.VERSION whenever the two change together
 
 
 def check_mrlib():
@@ -164,6 +164,13 @@ def main(argv=None):
                                    "sibling companies, with deleted and liquidation flags")
     s.add_argument("uid_or_name", help="a UID such as CHE-115.234.406, or a name to list candidates")
     s.add_argument("--no-siblings", action="store_true", help="skip the search for companies sharing the name")
+
+    s = sub.add_parser("ca", help="Canada: Corporations Canada profile, directors, individuals with significant "
+                                  "control, annual filings and amalgamations, with dissolution and overdue flags")
+    s.add_argument("number_or_name", help="a federal corporation number such as 15634954 or 1563495-4, or a name "
+                                          "to list candidates from the daily open data")
+    s.add_argument("--inactive", action="store_true", help="with a name, also search amalgamated, dissolved and "
+                                                          "discontinued companies (a second, larger file)")
 
     s = sub.add_parser("es", help="Spain: a company's acts in BORME section A (officers, capital, address, "
                                   "dissolution), with an inscription-sequence check")
@@ -321,6 +328,9 @@ def main(argv=None):
                 common.emit(r)
         elif a.cmd == "sg":
             for r in sg.sg_report(a.uen_or_name, a.siblings):
+                common.emit(r)
+        elif a.cmd == "ca":
+            for r in ca.ca_report(a.number_or_name, a.inactive):
                 common.emit(r)
         elif a.cmd == "chz":
             for r in chz.chz_report(a.uid_or_name, not a.no_siblings):
