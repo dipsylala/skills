@@ -47,12 +47,18 @@ def _date(s):
     return dt.date.fromisoformat(s) if s else None
 
 
+def _month_days(year, month):
+    return [31, 29 if year % 4 == 0 and (year % 100 or year % 400 == 0) else 28,
+            31, 30, 31, 30, 31, 31, 30, 31, 30, 31][month - 1]
+
+
 def _add_months(d, months):
+    """The same day `months` later; from a month's last day, the target month's
+    last day (30 Nov + 9 months is 31 Aug), as Companies House counts deadlines."""
     y, m = divmod(d.month - 1 + months, 12)
     year, month = d.year + y, m + 1
-    days = [31, 29 if year % 4 == 0 and (year % 100 or year % 400 == 0) else 28,
-            31, 30, 31, 30, 31, 31, 30, 31, 30, 31][month - 1]
-    return dt.date(year, month, min(d.day, days))
+    days = _month_days(year, month)
+    return dt.date(year, month, days if d.day == _month_days(d.year, d.month) else min(d.day, days))
 
 
 def describe_filing(item):
@@ -81,8 +87,29 @@ def covid_extension(due):
     return None
 
 
-def late_filing(item, company_type):
-    """A flag record if a filing went in after its statutory deadline, else None."""
+def accounts_due(made_up, company_type, incorporated=None, first_made_up=None, ref_date_changes=()):
+    """The accounts deadline (s442) and the rule applied. First accounts for a period
+    over 12 months are due 21 months (plc 18) after incorporation or 3 months after
+    the period end, whichever is later; after an AA01 that shortens the period, 3
+    months from the AA01 if that is later."""
+    months = 6 if company_type == "plc" else 9
+    due, rule = _add_months(made_up, months), f"accounts due {months} months after the period end"
+    if incorporated and made_up == first_made_up and _add_months(incorporated, 12) < made_up <= _add_months(incorporated, 18):
+        due = max(_add_months(incorporated, 12 + months), _add_months(made_up, 3))
+        rule = (f"first accounts for a period over 12 months: due {12 + months} months after incorporation "
+                f"or 3 months after the period end, whichever is later (s442(3))")
+    shortened = [d for d in ref_date_changes if made_up - dt.timedelta(days=550) <= d <= due]
+    if shortened and _add_months(max(shortened), 3) > due:
+        due = _add_months(max(shortened), 3)
+        rule += (f"; an AA01 (change of accounting reference date) filed on {max(shortened).isoformat()} gives 3 months "
+                 f"from that date if it shortened the period (s442(4)); if it extended it, the deadline is earlier: check")
+    return due, rule
+
+
+def late_filing(item, company_type, incorporated=None, first_made_up=None, ref_date_changes=()):
+    """A flag record if a filing went in after its statutory deadline, else None.
+    The accounts deadline uses the incorporation date, the first accounts' period
+    end and the AA01 filing dates where given (see accounts_due)."""
     form, filed, action = item.get("type", ""), _date(item.get("date")), _date(item.get("action_date"))
     values = item.get("description_values") or {}
     if not filed:
@@ -104,12 +131,12 @@ def late_filing(item, company_type):
                     "description": describe_filing(item)}
         return None
     elif form == "AA" and values.get("made_up_date"):  # not AAMD: amended accounts have no deadline of their own
-        months = 6 if company_type == "plc" else 9
-        due = _add_months(_date(values["made_up_date"]), months)
+        due, rule = accounts_due(_date(values["made_up_date"]), company_type, incorporated, first_made_up,
+                                 ref_date_changes)
         if filed > due:
             return {"flag": "late accounts", "severity": "major", "form": form, "filed": filed.isoformat(),
                     "made_up_date": values["made_up_date"], "due": due.isoformat(), "days_late": (filed - due).days,
-                    "rule": f"accounts due {months} months after the period end (first accounts and extensions differ; check)"}
+                    "rule": rule}
         return None
     else:
         return None
@@ -240,20 +267,22 @@ def ch_report(number, ch, max_filings=200, today=None, list_filings=25):
     counts = {"major": 0, "minor": 0, "minor_last_24_months": 0}
     appointed = {o.get("appointed_on") for o in officers if o.get("appointed_on")}
     ref_date_changes = [_date(f.get("date")) for f in filings if f.get("type") == "AA01" and f.get("date")]
+    made_ups = [_date((f.get("description_values") or {}).get("made_up_date")) for f in filings if f.get("type") == "AA"]
+    first_made_up = min((d for d in made_ups if d), default=None)
     for i, f in enumerate(filings):
         quote = website_quote(f)
         if i < list_filings:  # every filing is checked for flags; only the latest are listed
             yield {"type": "ch_filing", "date": f.get("date"), "form": f.get("type"), "category": f.get("category"),
                    "description": describe_filing(f), "event_date": f.get("action_date"), "quote": quote,
                    "url": f"{web}/filing-history/{f.get('transaction_id')}/document?format=pdf"}
-        late = late_filing(f, p.get("type"))
+        late = late_filing(f, p.get("type"), _date(p.get("date_of_creation")), first_made_up, ref_date_changes)
         if late and late["form"] in ("CH01", "CH02") and late.get("event_date") in appointed:
             late = None  # a details change dated on an appointment day is a correction, not a late change
         if late and late["flag"] == "late accounts":
             due = _date(late["due"])
             near = [d for d in ref_date_changes if due - dt.timedelta(days=550) <= d <= due]
             hints = []
-            if near:
+            if near and "AA01" not in late["rule"]:
                 hints.append(f"an AA01 (change of accounting reference date) was filed on "
                              f"{max(near).isoformat()}, which can move the deadline; check it")
             covid = covid_extension(due)

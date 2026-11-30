@@ -21,6 +21,7 @@ Each country has its own file in [national-registers/](national-registers/), wit
 - [France](national-registers/france.md)
 - [Germany](national-registers/germany.md)
 - [Hong Kong](national-registers/hong-kong.md)
+- [Iceland](national-registers/iceland.md)
 - [India](national-registers/india.md)
 - [Ireland](national-registers/ireland.md)
 - [Israel](national-registers/israel.md)
@@ -38,7 +39,7 @@ For a country with no file, use the Wikipedia list as above.
 
 ## Checks
 
-Your prompt says which countries you cover at **subsidiary depth**: those where the group has only a subsidiary, not the entity or its parent. For those, do checks 1 (profile), 3 (only the latest accounts' period and filing date), and 4 (insolvency); take the officers only where the profile page shows them anyway, leave out court searches, and spend about eight tool calls per country. Use the country's script records where you have them. A subsidiary's red flags (insolvency, a status other than active, negative equity) count the same as a main company's.
+Your prompt says which countries you cover at **subsidiary depth**: those where the group has only a subsidiary, not the entity or its parent. For those, do checks 1 (profile), 3 (only the latest accounts' period and filing date, not the filing history), and 4 (insolvency); take the officers only where the profile page shows them anyway, leave out court searches, and spend about eight tool calls per country. Stop at twelve for a country and list what is left under Gaps. Registers that are browser forms (Germany's) cost more calls: try North Data's free company page first, and use the form only for what it leaves out. Answer open questions from the facts file only when they bear on a red flag. Use the country's script records where you have them. A subsidiary's red flags (insolvency, a status other than active, negative equity) count the same as a main company's.
 
 For each other country the entity record names:
 
@@ -46,7 +47,7 @@ For each other country the entity record names:
 2. **Officers:** directors, managers, or board members, with appointment dates where shown.
 3. **Accounts:** the latest filed accounts' period, filing date, and URL, and the headline figures where the register gives them as data (revenue, profit or loss, equity, debt, auditor). Do not download or read the accounts documents themselves: the Financials agent does that.
 4. **Insolvency:** any insolvency, liquidation, or winding-up notice, with its date and type.
-5. **Courts:** where the country's row names a court or regulator search, run it for the group companies' names; otherwise say under Gaps that the country's courts were not searched. The Courts agent searches only US and UK courts.
+5. **Courts:** where the country's file names a court or regulator search, run it for the group companies' names; otherwise say under Gaps that the country's courts were not searched. The Courts agent searches only US and UK courts.
 
 For each group company that a financial regulator licenses (an e-money, payment, or investment firm, or a bank), also check that regulator's published sanctions and enforcement (the CSSF in Luxembourg, Banca d'Italia and CONSOB in Italy, the FCA in the UK, DNB and the AFM in the Netherlands, BaFin in Germany), as the country's file says: the Sanctions and offshore agent covers sanctions lists, not regulators. Where two copies of register data disagree (on capital, the last accounts year, or headcount), report both under Facts and take capital history only from a register record.
 

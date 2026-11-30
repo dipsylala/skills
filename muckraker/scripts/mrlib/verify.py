@@ -12,6 +12,9 @@ _URL_RE = re.compile(r"https?://[^\s<>()\"'`\]]+")
 # "Quote:", or with a label in brackets: "Quote (table row):"
 _QUOTE_LINE_RE = re.compile(r"\bQuote(?:\s*\([^)\n]*\))?\s*:\s*(.+)", re.I)
 JS_SHELL_CHARS = 300  # a page with less visible text than this, outside its scripts, is built by JavaScript
+# a JavaServer Faces page (a Swiss cantonal register excerpt) fetches as a frame with its menus, and its record
+# loads by later requests, so it has text but not the record
+_JSF_RE = re.compile(r"(?:javax|jakarta)\.faces", re.I)
 # bot checks answer with HTTP 200 and their own page; the quote is never on it
 _BOT_CHECK_RE = re.compile(r"<title>\s*(just a moment|attention required|radware block page|access denied|"
                            r"request blocked|are you a robot|human verification)", re.I)
@@ -95,7 +98,7 @@ def verify_reports(paths, user_agent, fetcher=None):
                 elif _BOT_CHECK_RE.search(body[:5000]):
                     pages[url] = ("error", "the site answered with a bot check, not the page (do not retry it another "
                                            "way; check the quote in a browser)")
-                elif "<script" in body.lower() and len(common.text_of(re.sub(
+                elif _JSF_RE.search(body) or "<script" in body.lower() and len(common.text_of(re.sub(
                         r"(?is)<(script|style|noscript|template)\b.*?</\1\s*>", "", body))) < JS_SHELL_CHARS:
                     pages[url] = ("js", no.searchable_text(body).lower())  # an app shell: the data loads later
                 else:
