@@ -150,13 +150,14 @@ Each country below was tested by a full run on a VC-backed company registered th
 | Singapore | Aspire | `mr.py sg` (ACRA open data on data.gov.sg: status, dates, officer count, former names, sister companies at the same address); officers, capital and accounts are paid in Bizfile |
 | Switzerland | Climeworks | `mr.py chz` (the federal UID register's open web service: status, legal form, VAT, address, sibling companies); officers, capital and history from the cantonal excerpt in a browser tool. Not scripted: Zefix, the cantonal registers and the SOGC bar scripts in robots.txt, and ZefixPublicREST needs registered credentials |
 | Canada | Wealthsimple | `mr.py ca` (Corporations Canada's API and profile page: status, amalgamations and successors, directors, individuals with significant control, annual filings; a name search over the daily federal open data). Not scripted: the provincial registers (Ontario's bot check, Quebec's robots.txt), SEDAR+, CIRO and the CSA registration search (bot checks, 403), the OSB insolvency search (login and fee), CanLII (robots.txt) |
+| Hong Kong | Klook | `mr.py hk` (the Companies Registry's open-data API: live local and non-Hong Kong companies by BRN or name, with HKMA stored-value and Customs money-service licences). The parent is a Cayman holding (BVI until 2025), whose registers are paid. Not scripted: e-Search officers and filings (terms, CAPTCHA, fees), the Official Receiver (fee), the e-Gazette (CAPTCHA), the SFC register (robots.txt), the Travel Industry Authority register (a browser form), the Insurance Authority (Cloudflare) |
 | Italy | Satispay | No script: the Registro Imprese's free search is a session-bound browser form and its records are paid; `mr.py vat` (VIES) confirms the name and address and caught the parent's rename; free copies give accounts figures; `mr.py lu` for the Luxembourg e-money subsidiary |
 
 ### TODO: countries to test
 
 Run Muckraker on a VC-backed company registered in the country. Note which routes worked, which agents duplicated each other, and what a deterministic `mr.py` command could do from an open API, then fix what the run shows.
 
-- [ ] **Brazil, Mexico, Australia, Hong Kong, and India:** have files (Brazil a script, `mr.py br`) from subsidiaries in the Factorial, Papaya Global, and Satispay runs, but none has been the main target of a run.
+- [ ] **Brazil, Mexico, Australia, and India:** have files (Brazil a script, `mr.py br`) from subsidiaries in the Factorial, Papaya Global, and Satispay runs, but none has been the main target of a run.
 
 ## Limits
 

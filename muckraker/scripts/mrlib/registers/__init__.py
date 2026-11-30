@@ -91,6 +91,16 @@ Without --fy-end, the year end comes from digitally filed accounts, or the deadl
   sg_unavailable      a part that could not be read: the detail record or the sibling list
   sg_flag             a status other than live (major); accounts past their due date (review: the data is
                       monthly, so check Bizfile)""",
+    "hk": """records (the Companies Registry's open data, updated daily; HKMA and Customs lists):
+  hk_company          BRN, English and Chinese names, company type, incorporation date, registered office,
+                      re-domiciliation date; status is live, since the dataset holds live local companies only
+  hk_foreign_company  a registered non-Hong Kong company (by BRN): corporate name, name used in Hong Kong, place
+                      of incorporation, principal place of business, registration date
+  hk_svf_licence      an HKMA stored value facility licence held under the name's first distinctive word
+  hk_mso_licence      a Customs money service operator licence held under that word
+  hk_unavailable      a licence list that could not be read
+  hk_flag             a BRN on neither the live local nor the non-Hong Kong register (major: confirm in e-Search,
+                      since it may also be a business registration that is not a company)""",
     "br": """records (Receita Federal CNPJ open data, via minhareceita.org):
   br_company          legal and trade name, legal form, size, head office or branch, registration status with its
                       date and reason, special situation, start date, capital, activity, city, month of the data

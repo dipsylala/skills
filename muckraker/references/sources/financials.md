@@ -33,7 +33,8 @@ When the group's business sits in subsidiaries (a holding with an operating or l
    - events after the balance sheet date (layoffs, refinancing, acquisitions, disposals);
    - impairments and write-offs;
    - principal risks the directors name;
-   - related-party transactions and amounts owed to or by the parent.
+   - related-party transactions and amounts owed to or by the parent;
+   - preferred or convertible shares the holders can redeem for cash: the redemption start date, the price formula, the carrying amount against cash and investments, and the event that would convert them instead (usually a qualified IPO). A redemption start date within about 12 months, with that event withdrawn, failed or not in sight, is a red flag (established finding, from the company's own filing): in the Klook run, US$1.29bn of preferred shares became redeemable from 1 January 2027, three months after the IPO was withdrawn, against about US$217m of liquid assets.
 4. **Changes between years:** a change of auditor, of year end, or of accounts type (full to abridged, for example), and any restated prior-year figures.
 5. **Group companies:** the subsidiaries and participations the accounts list, each with its country, registered number where given, and share held. Record them under Facts: the coordinator adds those outside the US and UK to the national registers search.
 

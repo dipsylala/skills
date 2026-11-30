@@ -24,7 +24,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import mrlib  # noqa: E402
 from mrlib import common, documents, gleif, registers, screening, sec, uk, us, verify, web  # noqa: E402
-from mrlib.registers import br, ca, chz, dk, es, fi, fr, ie, il, lu, no, sg, vat  # noqa: E402
+from mrlib.registers import br, ca, chz, dk, es, fi, fr, hk, ie, il, lu, no, sg, vat  # noqa: E402
 
 MRLIB_VERSION = "4"  # bump with mrlib.VERSION whenever the two change together
 
@@ -159,6 +159,12 @@ def main(argv=None):
                                   "former names), with not-live and accounts-due flags")
     s.add_argument("uen_or_name", help="a UEN such as 201928362E, or the exact registered name")
     s.add_argument("--siblings", action="store_true", help="also list every entity registered at the same postal code")
+
+    s = sub.add_parser("hk", help="Hong Kong: Companies Registry open data profile (live companies only), and HKMA "
+                                  "SVF and Customs MSO licences, with a not-on-the-live-register flag")
+    s.add_argument("brn_or_name", help="an 8-digit BRN such as 63303940 (GLEIF's registered_as), or the start of "
+                                       "the English or Chinese name")
+    s.add_argument("--no-licences", action="store_true", help="skip the HKMA and Customs licence lists")
 
     s = sub.add_parser("chz", help="Switzerland: UID register profile (status, legal form, VAT, address) and "
                                    "sibling companies, with deleted and liquidation flags")
@@ -328,6 +334,9 @@ def main(argv=None):
                 common.emit(r)
         elif a.cmd == "sg":
             for r in sg.sg_report(a.uen_or_name, a.siblings):
+                common.emit(r)
+        elif a.cmd == "hk":
+            for r in hk.hk_report(a.brn_or_name, licences=not a.no_licences):
                 common.emit(r)
         elif a.cmd == "ca":
             for r in ca.ca_report(a.number_or_name, a.inactive):
