@@ -61,7 +61,7 @@ If a spec or tickets already exist for this effort, use them as the specificatio
 
 A multi-stage project's specification gets a spec review before the user approves it (`multi-stage.md`, "Spec review").
 
-Present the requirements summary and proposed approach in a message to the user before substantial implementation, even when you will not wait for a reply; a decision that appears only in your own reasoning is not agreed. Proceed when requirements are clear and no decision requiring approval remains; what you presented is the agreed specification. Otherwise, and always for a multi-stage project's specification, wait for the user's approval; what they approve is the agreed specification.
+Before you write any file in the project, other than step 1's reproduction test, send the user a message that starts with `Plan:` and gives the objective, the acceptance criteria and how each will be checked, the approach, and the assumptions you will build on (for a small change, one or two sentences covering all four), even when you will not wait for a reply. Your thinking and your tool calls are not messages: a decision that appears only there is not agreed, and was not presented. Proceed when requirements are clear and no decision requiring approval remains; what you presented is the agreed specification. Otherwise, and always for a multi-stage project's specification, wait for the user's approval; what they approve is the agreed specification.
 
 Separate agreed requirements and acceptance criteria from technical decisions and open assumptions. The agreed specification is the implementation contract; do not alter it to match the code.
 
