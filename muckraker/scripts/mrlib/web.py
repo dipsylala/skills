@@ -7,7 +7,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
-from . import common, uk
+from . import common, gleif, uk
 
 
 # ------------------------------------------------------------- footprint ----
@@ -380,7 +380,28 @@ def job_history(provider, token, get, months=12, pause=1.0, sleep=time.sleep, to
                                                             "the older months were not read, so run again later"}
 
 
-def jobs_report(target, history=False, fetcher=None, pause=1.0, offices=()):
+_DOMAIN_AFFIXES = re.compile(r"^(?:get|try|join|use|go)(?=[a-z]{3})|(?<=[a-z]{3})(?:app|hq|labs|inc|io|official)$")
+_JOBS_HOST_RE = re.compile(r"https?://([a-z0-9.-]*(?:jobs|careers|career|recruit|talent|hire|hiring)[a-z0-9.-]*\.[a-z]{2,})", re.I)
+
+
+def board_labels(target, names=()):
+    """Board names to try when the careers page links none: the domain's first label ("aspireapp"), that
+    label without a common prefix or suffix ("aspire"), and each company name squashed ("Aspire FT" ->
+    "aspireft", "aspire-ft", "aspire")."""
+    labels = []
+    label = (urllib.parse.urlparse(target).hostname or "").removeprefix("www.").split(".")[0].lower()
+    for cand in [label, _DOMAIN_AFFIXES.sub("", label)]:
+        if cand and cand not in labels:
+            labels.append(cand)
+    for name in names:
+        words = [w for w in re.findall(r"[a-z0-9]+", gleif.collapse_initials(name).lower()) if w not in gleif.LEGAL_FORM_WORDS]
+        for cand in ["".join(words), "-".join(words), words[0] if words else ""]:
+            if cand and cand not in labels:
+                labels.append(cand)
+    return labels
+
+
+def jobs_report(target, history=False, fetcher=None, pause=1.0, offices=(), names=()):
     """Open roles from the company's job board, by department and location, and
     optionally a monthly trend from archived copies of the board page. `offices`
     (cities or countries) picks between boards guessed from the domain name."""
@@ -398,31 +419,35 @@ def jobs_report(target, history=False, fetcher=None, pause=1.0, offices=()):
             page = ""
         board = find_job_board(page)
         other_ats = None if board else unsupported_board(page)
+        if not board and not other_ats and page:  # a jobs host this command does not know ("people-jobs.com")
+            own = (urllib.parse.urlparse(target).hostname or "").removeprefix("www.")
+            hosts = [h for h in _JOBS_HOST_RE.findall(page) if own not in h.lower()]
+            other_ats = hosts[0].lower() if hosts else None
     guessed = False
-    if not board:  # many careers pages build the job list in JavaScript; try the domain's name as the board
-        label = (urllib.parse.urlparse(target).hostname or "").removeprefix("www.").split(".")[0]
+    if not board:  # many careers pages build the job list in JavaScript; try boards named after the company
         words = [o.lower() for o in offices if o.strip()]
         candidates = []
-        for provider in ("greenhouse", "ashby", "lever"):
-            try:
-                found = job_board_openings(provider, label, get)[0] if label else []
-            except (common.FetchError, ValueError):
-                continue
-            if found:  # another company can own the same name on another provider ("lovable" on Greenhouse)
-                places = {}
-                for j in found:
-                    places[j[2] or "unspecified"] = places.get(j[2] or "unspecified", 0) + 1
-                candidates.append({"provider": provider, "board": label, "open_roles": len(found),
-                                   "top_locations": [k for k, _ in sorted(places.items(), key=lambda x: -x[1])[:5]],
-                                   "office_matches": sum(1 for j in found if j[2] and any(w in j[2].lower() for w in words))})
+        for label in board_labels(target, names):
+            for provider in ("greenhouse", "ashby", "lever"):
+                try:
+                    found = job_board_openings(provider, label, get)[0]
+                except (common.FetchError, ValueError):
+                    continue
+                if found:  # another company can own the same name on another provider ("lovable" on Greenhouse)
+                    places = {}
+                    for j in found:
+                        places[j[2] or "unspecified"] = places.get(j[2] or "unspecified", 0) + 1
+                    candidates.append({"provider": provider, "board": label, "open_roles": len(found),
+                                       "top_locations": [k for k, _ in sorted(places.items(), key=lambda x: -x[1])[:5]],
+                                       "office_matches": sum(1 for j in found if j[2] and any(w in j[2].lower() for w in words))})
         if len(candidates) > 1:
             yield {"type": "jobs_board_candidates", "candidates": candidates, "offices": list(offices),
-                   "note": "several providers have a board with the domain's name; compare their locations with the "
+                   "note": "several boards carry the company's or the domain's name; compare their locations with the "
                            "company's offices"}
         best = max((c["office_matches"] for c in candidates), default=0)
         picks = [c for c in candidates if c["office_matches"] == best] if words else candidates
         if len(picks) == 1:
-            board, guessed, guess = (picks[0]["provider"], label), True, picks[0]
+            board, guessed, guess = (picks[0]["provider"], picks[0]["board"]), True, picks[0]
         elif candidates:
             yield {"type": "jobs_board_ambiguous", "url": target,
                    "note": "no single board matches the offices given (--offices); rerun with provider:token "
@@ -431,7 +456,8 @@ def jobs_report(target, history=False, fetcher=None, pause=1.0, offices=()):
     if not board and other_ats:
         yield {"type": "jobs_board_unsupported", "provider": other_ats, "url": target,
                "note": f"the careers page uses {other_ats}, whose board this command cannot read; count the roles on the "
-                       "careers page by hand, and say under Gaps that no trend was measured"}
+                       "careers page by hand if that host's robots.txt allows it, and say under Gaps that no trend "
+                       "was measured"}
         return
     if not board:
         yield {"type": "jobs_board_unknown", "url": target,

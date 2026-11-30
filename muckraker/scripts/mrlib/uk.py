@@ -93,6 +93,16 @@ def late_filing(item, company_type):
         limit, rule = 28, "PSC changes: 14 days to update the register, then 14 days to file"
     elif form == "CS01" and action:
         limit, rule = 14, "confirmation statements must be filed within 14 days of the made-up date"
+    elif form == "SH01" and (action or values.get("date")):
+        allotted = action or _date(values["date"])
+        due = _add_months(allotted, 1)
+        if filed > due:
+            return {"flag": "late filing", "severity": "minor", "form": form, "filed": filed.isoformat(),
+                    "event_date": allotted.isoformat(), "days_after_event": (filed - allotted).days,
+                    "days_late": (filed - due).days,
+                    "rule": "a return of allotment of shares must be filed within one month of the allotment (s555)",
+                    "description": describe_filing(item)}
+        return None
     elif form == "AA" and values.get("made_up_date"):  # not AAMD: amended accounts have no deadline of their own
         months = 6 if company_type == "plc" else 9
         due = _add_months(_date(values["made_up_date"]), months)
