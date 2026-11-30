@@ -154,14 +154,14 @@ Each country below was tested by a full run on a VC-backed company registered th
 
 Run Muckraker on a VC-backed company registered in the country. Note which routes worked, which agents duplicated each other, and what a deterministic `mr.py` command could do from an open API, then fix what the run shows.
 
-- [ ] **Switzerland:** has a row (Zefix, UID register, SOGC) from the Aikido run's subsidiary, but has never been the main target. Zefix answers fetch tools with 403.
-- [ ] **Canada:** has a row. Check federal corporations data against provincial registers.
-- [ ] **Brazil, Mexico, Australia, Hong Kong, and India:** have rows (Brazil a script, `mr.py br`) from subsidiaries in the Factorial, Papaya Global, and Satispay runs, but none has been the main target of a run.
+- [ ] **Switzerland:** has a file (Zefix, UID register, SOGC) from the Aikido run's subsidiary, but has never been the main target. Zefix answers fetch tools with 403.
+- [ ] **Canada:** has a file. Check federal corporations data against provincial registers.
+- [ ] **Brazil, Mexico, Australia, Hong Kong, and India:** have files (Brazil a script, `mr.py br`) from subsidiaries in the Factorial, Papaya Global, and Satispay runs, but none has been the main target of a run.
 
 ## Limits
 
 - LinkedIn and most of S&P Global sit behind logins or paywalls, so Muckraker reports only what is public and lists the rest under Gaps.
-- National registers have direct entries for France, Luxembourg, Germany, the Netherlands, Belgium, Switzerland, Ireland, Norway, Finland, Denmark, Sweden, Israel, Spain, Italy, Brazil, Mexico, Australia, Hong Kong, India, Singapore, and Canada. For other countries the agent finds the register through Wikipedia's [list of official business registers](https://en.wikipedia.org/wiki/List_of_official_business_registers) and works out what it shows on each run, which is slower and less reliable. Add a row to `references/sources/national-registers.md` for any country you research often.
+- National registers have direct entries for France, Luxembourg, Germany, the Netherlands, Belgium, Switzerland, Ireland, Norway, Finland, Denmark, Sweden, Israel, Spain, Italy, Brazil, Mexico, Australia, Hong Kong, India, Singapore, and Canada. For other countries the agent finds the register through Wikipedia's [list of official business registers](https://en.wikipedia.org/wiki/List_of_official_business_registers) and works out what it shows on each run, which is slower and less reliable. Add a file to `references/sources/national-registers/` (and a line to the list in `national-registers.md`) for any country you research often.
 - Lenders and funds that don't file with the SEC are invisible, so debt totals from valuation marks are a floor.
 - A private company's group accounts are often unpublished. The financial table then covers only subsidiaries that file accounts, such as a UK subsidiary.
 - UK accounts are read from their iXBRL version where one exists. Scanned accounts with no text layer are read as page images through `mr.py uk-pages`, which costs more tokens; other countries' scans are listed as `needs OCR` unless the agent has an OCR tool.
