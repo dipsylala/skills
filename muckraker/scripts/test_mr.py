@@ -20,7 +20,7 @@ import zlib
 sys.path.insert(0, str(pathlib.Path(__file__).parent))
 import mr  # noqa: E402
 from mrlib import common, documents, gleif, registers, screening, sec, uk, us, verify, web  # noqa: E402
-from mrlib.registers import br, dk, es, fi, fr, ie, il, lu, no, sg, vat  # noqa: E402
+from mrlib.registers import br, chz, dk, es, fi, fr, ie, il, lu, no, sg, vat  # noqa: E402
 
 FIXTURES = pathlib.Path(__file__).parent / "fixtures"
 
@@ -2827,6 +2827,113 @@ class SingaporeRunFixes(unittest.TestCase):
         out = list(web.jobs_report("https://aspireapp.com/careers", fetcher=get, names=["Aspire"]))
         self.assertEqual((out[-1]["type"], out[-1]["provider"]), ("jobs_board_unsupported", "people-jobs.com"))
 
+
+class SwitzerlandRunFixes(unittest.TestCase):
+    ORG = ('<organisation xmlns="http://www.ech.ch/xmlns/eCH-0108/5"><organisationIdentification '
+           'xmlns="http://www.ech.ch/xmlns/eCH-0098/5"><uid xmlns="http://www.ech.ch/xmlns/eCH-0097/5">'
+           '<uidOrganisationIdCategorie>CHE</uidOrganisationIdCategorie><uidOrganisationId>{digits}'
+           '</uidOrganisationId></uid><OtherOrganisationId xmlns="http://www.ech.ch/xmlns/eCH-0097/5">'
+           '<organisationIdCategory>CH.HR</organisationIdCategory><organisationId>CH02040413776</organisationId>'
+           '</OtherOrganisationId><organisationName xmlns="http://www.ech.ch/xmlns/eCH-0097/5">{name}'
+           '</organisationName><legalForm xmlns="http://www.ech.ch/xmlns/eCH-0097/5">{form}</legalForm>'
+           '</organisationIdentification><address xmlns="http://www.ech.ch/xmlns/eCH-0098/5"><street>Thurgauerstrasse'
+           '</street><houseNumber>132</houseNumber><town>Glattpark (Opfikon)</town><swissZipCode>8152</swissZipCode>'
+           '<cantonAbbreviation>ZH</cantonAbbreviation><countryIdISO2>CH</countryIdISO2></address></organisation>'
+           '<uidregInformation xmlns="http://www.ech.ch/xmlns/eCH-0108/5"><uidregStatusEnterpriseDetail>{uid_status}'
+           '</uidregStatusEnterpriseDetail></uidregInformation><commercialRegisterInformation '
+           'xmlns="http://www.ech.ch/xmlns/eCH-0108/5"><commercialRegisterStatus>2</commercialRegisterStatus>'
+           '<commercialRegisterEntryStatus>{hr_entry}</commercialRegisterEntryStatus></commercialRegisterInformation>'
+           '<vatRegisterInformation xmlns="http://www.ech.ch/xmlns/eCH-0108/5"><vatStatus>2</vatStatus>'
+           '<vatEntryDate>2012-01-01</vatEntryDate></vatRegisterInformation>')
+
+    def org(self, digits="115234406", name="Climeworks AG", form="0106", uid_status="3", hr_entry="1"):
+        return self.ORG.format(digits=digits, name=name, form=form, uid_status=uid_status, hr_entry=hr_entry)
+
+    def poster(self, profile, hits):
+        def post(action, body):
+            if action == "GetByUID":
+                return ('<s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/"><s:Body><GetByUIDResponse '
+                        'xmlns="http://www.uid.admin.ch/xmlns/uid-wse"><GetByUIDResult><organisationType>'
+                        + profile + '</organisationType></GetByUIDResult></GetByUIDResponse></s:Body></s:Envelope>')
+            self.assertIn("climeworks</v5:organisationname>", body.lower())
+            items = "".join('<uidEntitySearchResultItem xmlns="http://www.uid.admin.ch/xmlns/uid-wse/5"><organisation>'
+                            + h + '</organisation><rating>99</rating></uidEntitySearchResultItem>' for h in hits)
+            return ('<s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/"><s:Body><SearchResponse '
+                    'xmlns="http://www.uid.admin.ch/xmlns/uid-wse"><SearchResult>' + items
+                    + '</SearchResult></SearchResponse></s:Body></s:Envelope>')
+        return post
+
+    def test_chz_profile_and_siblings(self):
+        hits = [self.org(), self.org("339035229", "Climeworks International AG"),
+                self.org("203560934", "Climeworks Deutschland GmbH, Dresden/DE", "0312", "5"),
+                self.org("999999999", "Unrelated Carbon AG")]
+        out = list(chz.chz_report("CHE-115.234.406", poster=self.poster(self.org(), hits), sleep=lambda s: None))
+        profile = out[0]
+        self.assertEqual((profile["type"], profile["uid"], profile["legal_form"], profile["uid_status"],
+                          profile["commercial_register_entry"], profile["vat"], profile["canton"]),
+                         ("chz_profile", "CHE-115.234.406", "Aktiengesellschaft (AG)", "definitive", "active",
+                          "entered", "ZH"))
+        self.assertEqual(profile["excerpt_url"],
+                         "https://zh.chregister.ch/cr-portal/auszug/auszug.xhtml?uid=CHE-115.234.406")
+        siblings = [r for r in out if r["type"] == "chz_sibling"]
+        self.assertEqual([(r["uid"], r["foreign_seat"]) for r in siblings],
+                         [("CHE-339.035.229", None), ("CHE-203.560.934", "Dresden, DE")])
+        self.assertFalse([r for r in out if r["type"] == "chz_flag"])
+
+    def test_chz_flags_deleted_and_liquidating(self):
+        profile = self.org(name="Climeworks AG in Liquidation", uid_status="5", hr_entry="2")
+        out = list(chz.chz_report("CHE115234406", siblings=False, poster=self.poster(profile, []),
+                                  sleep=lambda s: None))
+        flags = [r for r in out if r["type"] == "chz_flag"]
+        self.assertEqual(len(flags), 3)
+        self.assertTrue(all(r["severity"] == "major" for r in flags))
+
+    def test_chz_name_lists_candidates(self):
+        out = list(chz.chz_report("climeworks", poster=self.poster("", [self.org()])))
+        self.assertEqual([r["type"] for r in out], ["chz_candidate", "chz_summary"])
+
+    def test_month_end_deadline(self):
+        self.assertEqual(uk._add_months(dt.date(2025, 11, 30), 9), dt.date(2026, 8, 31))
+        self.assertEqual(uk._add_months(dt.date(2024, 2, 29), 12), dt.date(2025, 2, 28))
+        self.assertEqual(uk._add_months(dt.date(2025, 1, 15), 1), dt.date(2025, 2, 15))
+
+    def test_first_accounts_due_21_months_after_incorporation(self):
+        aa = {"type": "AA", "date": "2025-03-01", "description_values": {"made_up_date": "2024-11-30"}}
+        inc = dt.date(2023, 6, 7)
+        # a first period of almost 18 months: due 21 months after incorporation (7 Mar 2025)
+        self.assertIsNone(uk.late_filing(aa, "ltd", inc, dt.date(2024, 11, 30)))
+        late = uk.late_filing({**aa, "date": "2025-03-20"}, "ltd", inc, dt.date(2024, 11, 30))
+        self.assertEqual((late["due"], late["days_late"]), ("2025-03-07", 13))
+        self.assertIn("s442(3)", late["rule"])
+        # a later year keeps the 9-month rule, ending on the month's last day
+        second = {"type": "AA", "date": "2026-09-16", "description_values": {"made_up_date": "2025-11-30"}}
+        self.assertEqual(uk.late_filing(second, "ltd", inc, dt.date(2024, 11, 30))["due"], "2026-08-31")
+
+    def test_shortened_period_gives_three_months_from_aa01(self):
+        aa = {"type": "AA", "date": "2025-02-20", "description_values": {"made_up_date": "2024-06-30"}}
+        # a plc's 6-month deadline is 31 Dec 2024; an AA01 filed 1 Dec 2024 gives until 1 Mar 2025
+        self.assertIsNone(uk.late_filing(aa, "plc", None, None, [dt.date(2024, 12, 1)]))
+        late = uk.late_filing({**aa, "date": "2025-03-10"}, "plc", None, None, [dt.date(2024, 12, 1)])
+        self.assertEqual(late["due"], "2025-03-01")
+        self.assertIn("s442(4)", late["rule"])
+
+    def test_closed_end_fund_renamed_without_master_fund(self):
+        holdings = [{"filer": "PG", "cik": "1", "fund": "Partners Group Private Equity (Master Fund), LLC",
+                     "as_of": "2025-09-30"},
+                    {"filer": "PG", "cik": "1", "fund": "Partners Group Private Equity Fund, LLC",
+                     "as_of": "2026-09-30"}]
+        self.assertEqual(sec.fund_trend_notes(holdings, per_filer=2), [])
+
+    def test_jsf_page_is_reported_as_js_page(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "national-registers.md")
+            with open(path, "w", encoding="utf-8") as f:
+                f.write("## Red flags\n- **CFO left.** https://zh.chregister.ch/cr-portal/auszug/auszug.xhtml?uid=x "
+                        "Quote: \"Aepli, Christoph\"\n")
+            page = ("<html><body>" + "Handelsregister des Kantons Zuerich Dokumente " * 20
+                    + "<input name='javax.faces.ViewState' value='1'/></body></html>")
+            out = list(verify.verify_reports([path], None, fetcher=lambda u: page))
+        self.assertEqual(out[0]["result"], "js_page")
 
 if __name__ == "__main__":
     unittest.main()

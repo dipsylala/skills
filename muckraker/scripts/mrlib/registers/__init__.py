@@ -98,6 +98,15 @@ Without --fy-end, the year end comes from digitally filed accounts, or the deadl
                       legal representative in Brazil
   br_flag             a status other than ATIVA, or a special situation (recuperacao judicial, falencia,
                       liquidacao); both major""",
+    "chz": """records (the federal UID register's public web service; officers, capital and notices are not in it):
+  chz_profile         UID, name, legal name, official translations, legal form code, commercial register id,
+                      address, canton, UID status, commercial register status and entry status, VAT status
+                      and dates, liquidation dates, the UID page and the cantonal excerpt's URL (a browser tool)
+  chz_sibling         an entity whose name shares a distinctive word, with its foreign seat when it is a foreign
+                      company registered for Swiss VAT (match it to the group before adding it)
+  chz_unavailable     a part that could not be read: the profile, the search or the siblings
+  chz_flag            deleted from the UID or commercial register, a liquidation date, or "in Liquidation" in the
+                      name (major); a provisional entry or an ended VAT registration (review)""",
 }
 
 # Record types several register commands share, printed by each command that has the case.

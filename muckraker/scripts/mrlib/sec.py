@@ -585,8 +585,8 @@ def fund_trend_notes(holdings, per_filer):
     if per_filer < 2:
         return []
     by_fund = {}
-    for h in holdings:
-        by_fund.setdefault(fund_key(h), []).append(h)
+    for h, key in zip(holdings, fund_keys(holdings)):
+        by_fund.setdefault(key, []).append(h)
     trust_latest = {}
     for h in holdings:
         if h.get("as_of"):
@@ -615,6 +615,20 @@ def fund_key(h):
     return (h["cik"], " ".join(re.findall(r"\w+", name)))
 
 
+def fund_keys(holdings):
+    """fund_key for each holding, except that a filer with no series ids and one
+    fund name per date is one fund under every name, since a closed-end fund
+    renames itself ("... (Master Fund), LLC" dropping the "(Master Fund)")."""
+    single = {}
+    for h in holdings:
+        if h.get("as_of"):
+            entry = single.setdefault(h["cik"], {"ok": True, "names": {}})
+            name = fund_key(h)[1]
+            if h.get("series_id") or entry["names"].setdefault(h["as_of"], name) != name:
+                entry["ok"] = False
+    return [(h["cik"], "") if single.get(h["cik"], {}).get("ok") else fund_key(h) for h in holdings]
+
+
 def fund_mark_changes(holdings):
     """Per fund holding line, the change from its earliest to its latest point:
     value per share for shares, `mark` (value as a percentage of principal) for
@@ -622,10 +636,10 @@ def fund_mark_changes(holdings):
     CUSIP or title (a fund often buys or sells part of a loan), and otherwise a
     fund's only line at each date is paired with itself."""
     by_fund = {}
-    for h in holdings:
+    for h, key in zip(holdings, fund_keys(holdings)):
         kind = "shares" if h.get("value_per_share") is not None else "loan" if h.get("mark") is not None else None
         if kind and h.get("as_of"):
-            by_fund.setdefault((fund_key(h), kind), {}).setdefault(h["as_of"], []).append(h)
+            by_fund.setdefault((key, kind), {}).setdefault(h["as_of"], []).append(h)
     out = []
     for (_, kind), dates in by_fund.items():
         if len(dates) < 2:
