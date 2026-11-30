@@ -83,6 +83,14 @@ Without --fy-end, the year end comes from digitally filed accounts, or the deadl
   es_unreadable       a BORME PDF that could not be read
   es_flag             dissolution, extinction, insolvency proceeding or provisionally closed sheet (major);
                       inscription numbers missing from the PDFs read (minor)""",
+    "sg": """records (ACRA's open data on data.gov.sg, updated monthly):
+  sg_profile          UEN, name, issuing agency, company type, status, incorporation date, address, annual
+                      return date, account due date, SSIC codes, number of officers (a count), up to 15 former
+                      names, data_date
+  sg_sibling          with --siblings: an entity registered at the same postal code (match it by name and unit)
+  sg_unavailable      a part that could not be read: the detail record or the sibling list
+  sg_flag             a status other than live (major); accounts past their due date (review: the data is
+                      monthly, so check Bizfile)""",
     "br": """records (Receita Federal CNPJ open data, via minhareceita.org):
   br_company          legal and trade name, legal form, size, head office or branch, registration status with its
                       date and reason, special situation, start date, capital, activity, city, month of the data

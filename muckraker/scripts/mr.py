@@ -24,9 +24,9 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import mrlib  # noqa: E402
 from mrlib import common, documents, gleif, registers, screening, sec, uk, us, verify, web  # noqa: E402
-from mrlib.registers import br, dk, es, fi, fr, ie, il, lu, no, vat  # noqa: E402
+from mrlib.registers import br, dk, es, fi, fr, ie, il, lu, no, sg, vat  # noqa: E402
 
-MRLIB_VERSION = "1"  # bump with mrlib.VERSION whenever the two change together
+MRLIB_VERSION = "2"  # bump with mrlib.VERSION whenever the two change together
 
 
 def check_mrlib():
@@ -104,7 +104,7 @@ def main(argv=None):
     s.add_argument("--max-appointments", type=int, default=100, help="appointments to read per director")
 
     s = sub.add_parser("warn", help="US WARN layoff notices naming the company (states with open data)")
-    s.add_argument("name")
+    s.add_argument("names", nargs="+", help="the legal and trading names, and any US entity's name")
 
     s = sub.add_parser("us-states", help="US entities in the state registers published as open data (CO, NY, TX, OR, CT)")
     s.add_argument("names", nargs="+", help="name prefixes to search, such as \"Aikido Security\"")
@@ -130,6 +130,8 @@ def main(argv=None):
     s = sub.add_parser("jobs", help="open roles from the company's job board, optionally with a monthly trend")
     s.add_argument("target", help="the careers page URL, a job-board URL, or provider:token (greenhouse:acme)")
     s.add_argument("--history", action="store_true", help="also count roles in monthly archived copies (slow)")
+    s.add_argument("--name", nargs="*", default=[], help="the company's names, for boards not named after the domain "
+                                                          "(\"Aspire\" for aspireapp.com)")
     s.add_argument("--offices", nargs="*", default=[], help="the company's office cities or countries, to pick "
                                                             "between boards guessed from the domain name")
 
@@ -152,6 +154,11 @@ def main(argv=None):
     s = sub.add_parser("il", help="Israel: Corporations Authority profile from a daily register copy, with violating-"
                                   "company, status and late-annual-report flags")
     s.add_argument("company_number", help="a 9-digit company number (find it in the Authority's search in a browser)")
+
+    s = sub.add_parser("sg", help="Singapore: ACRA profile from data.gov.sg open data (status, dates, officer count, "
+                                  "former names), with not-live and accounts-due flags")
+    s.add_argument("uen_or_name", help="a UEN such as 201928362E, or the exact registered name")
+    s.add_argument("--siblings", action="store_true", help="also list every entity registered at the same postal code")
 
     s = sub.add_parser("es", help="Spain: a company's acts in BORME section A (officers, capital, address, "
                                   "dissolution), with an inscription-sequence check")
@@ -267,7 +274,7 @@ def main(argv=None):
             for r in uk.ch_officers(a.company_number, ch, a.max_appointments):
                 common.emit(r)
         elif a.cmd == "warn":
-            for r in us.warn_report(a.name):
+            for r in us.warn_report(a.names):
                 common.emit(r)
         elif a.cmd == "us-states":
             for r in us.us_states_report(a.names):
@@ -288,7 +295,7 @@ def main(argv=None):
             for r in web.footprint_report(a.domain, a.github, a.founded, linkedin=a.linkedin):
                 common.emit(r)
         elif a.cmd == "jobs":
-            for r in web.jobs_report(a.target, a.history, offices=a.offices):
+            for r in web.jobs_report(a.target, a.history, offices=a.offices, names=a.name):
                 common.emit(r)
         elif a.cmd == "lu":
             for r in lu.lu_report(a.rcs[0] if len(a.rcs) == 1 else a.rcs, a.quarters, save=a.save):
@@ -306,6 +313,9 @@ def main(argv=None):
                 common.emit(r)
         elif a.cmd == "br":
             for r in br.br_report(a.cnpj):
+                common.emit(r)
+        elif a.cmd == "sg":
+            for r in sg.sg_report(a.uen_or_name, a.siblings):
                 common.emit(r)
         elif a.cmd == "il":
             for r in il.il_report(a.company_number):

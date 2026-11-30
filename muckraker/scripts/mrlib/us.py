@@ -52,8 +52,8 @@ def _excel_date(value):
 
 def _name_match(name, text):
     """True when every distinctive word of the company name appears in `text` as a word."""
-    words = gleif.distinctive_words(name) or set(re.findall(r"\w+", name.lower()))
-    return bool(words) and words <= set(re.findall(r"\w+", (text or "").lower()))
+    words = gleif.distinctive_words(name) or set(re.findall(r"\w+", gleif.collapse_initials(name).lower()))
+    return bool(words) and words <= set(re.findall(r"\w+", gleif.collapse_initials(text).lower()))
 
 
 def _int_or_none(value):
@@ -77,30 +77,42 @@ def warn_ca(name, data):
                    "site": col("address"), "url": CA_WARN}
 
 
-def warn_report(name, fetcher=None):
-    """WARN notices naming the company in states that publish them as open data."""
+def warn_report(names, fetcher=None):
+    """WARN notices naming the company (any of `names`) in states that publish them as open data."""
+    names = [names] if isinstance(names, str) else list(names)
     get = fetcher or (lambda u: common.fetch_bytes(u, None))
-    covered, found = [], 0
+    covered, found, seen = [], 0, set()
     try:
-        for r in warn_ca(name, get(CA_WARN)):
-            found += 1
-            yield r
+        data = get(CA_WARN)  # one file for every name
+        for name in names:
+            for r in warn_ca(name, data):
+                key = ("CA", r["company"], r["notice_date"], r["site"])
+                if key not in seen:
+                    seen.add(key)
+                    found += 1
+                    yield r
         covered.append("CA (current fiscal year from 1 July; earlier years are PDFs)")
     except (common.FetchError, ValueError, KeyError) as e:
         yield {"type": "warn_unavailable", "state": "CA", "error": str(e), "url": CA_WARN}
-    word = max(gleif.distinctive_words(name) or {name}, key=len).upper().replace("'", "''")
-    tx_url = TX_WARN + "?" + urllib.parse.urlencode({"$where": f"upper(job_site_name) like '%{word}%'", "$limit": 200})
-    try:
-        for r in json.loads(get(tx_url)):
-            if _name_match(name, r.get("job_site_name")):
-                found += 1
-                yield {"type": "warn_notice", "state": "TX", "company": r.get("job_site_name"),
-                       "notice_date": (r.get("notice_date") or "")[:10], "effective_date": (r.get("layoff_date") or "")[:10],
-                       "employees": _int_or_none(r.get("total_layoff_number")), "site": r.get("city_name"), "url": tx_url}
+    tx_ok = True
+    for name in names:
+        word = max(gleif.distinctive_words(name) or {name}, key=len).upper().replace("'", "''")
+        tx_url = TX_WARN + "?" + urllib.parse.urlencode({"$where": f"upper(job_site_name) like '%{word}%'", "$limit": 200})
+        try:
+            for r in json.loads(get(tx_url)):
+                key = ("TX", r.get("job_site_name"), (r.get("notice_date") or "")[:10], r.get("city_name"))
+                if _name_match(name, r.get("job_site_name")) and key not in seen:
+                    seen.add(key)
+                    found += 1
+                    yield {"type": "warn_notice", "state": "TX", "company": r.get("job_site_name"),
+                           "notice_date": (r.get("notice_date") or "")[:10], "effective_date": (r.get("layoff_date") or "")[:10],
+                           "employees": _int_or_none(r.get("total_layoff_number")), "site": r.get("city_name"), "url": tx_url}
+        except (common.FetchError, ValueError) as e:
+            tx_ok = False
+            yield {"type": "warn_unavailable", "state": "TX", "error": str(e), "url": tx_url}
+    if tx_ok:
         covered.append("TX (open data, updated every few months)")
-    except (common.FetchError, ValueError) as e:
-        yield {"type": "warn_unavailable", "state": "TX", "error": str(e), "url": tx_url}
-    yield {"type": "warn_summary", "query": name, "notices": found, "states_searched": covered,
+    yield {"type": "warn_summary", "query": names, "notices": found, "states_searched": covered,
            "note": "WARN notices are filed for layoffs of 50 or more at one site; other states publish theirs as web "
                    "pages or PDFs, so search those where the company has offices"}
 

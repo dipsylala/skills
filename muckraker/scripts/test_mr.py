@@ -20,7 +20,7 @@ import zlib
 sys.path.insert(0, str(pathlib.Path(__file__).parent))
 import mr  # noqa: E402
 from mrlib import common, documents, gleif, registers, screening, sec, uk, us, verify, web  # noqa: E402
-from mrlib.registers import br, dk, es, fi, fr, ie, il, lu, no, vat  # noqa: E402
+from mrlib.registers import br, dk, es, fi, fr, ie, il, lu, no, sg, vat  # noqa: E402
 
 FIXTURES = pathlib.Path(__file__).parent / "fixtures"
 
@@ -2720,6 +2720,112 @@ class RegisterRecordsHelp(unittest.TestCase):
             with contextlib.redirect_stdout(out), self.assertRaises(SystemExit):
                 mr.main([cc, "--help"])
             self.assertIn("%s_flag" % cc, out.getvalue())
+
+
+class SingaporeRunFixes(unittest.TestCase):
+    UEN_ROW = {"uen": "201928362E", "issuance_agency_desc": "ACRA", "uen_status_desc": "Registered",
+               "entity_name": "ASPIRE FT HOLDING PTE. LTD.", "entity_type_desc": "Local Company",
+               "uen_issue_date": "2019-08-28", "reg_street_name": "CECIL STREET", "reg_postal_code": "069545"}
+    DETAIL = {"uen": "201928362E", "entity_name": "ASPIRE FT HOLDING PTE. LTD.",
+              "company_type_description": "Private Company Limited by Shares", "entity_status_description": "Live Company",
+              "registration_incorporation_date": "2019-08-28", "block": "158", "street_name": "CECIL STREET",
+              "level_no": "09", "unit_no": "01", "building_name": "na", "postal_code": "069545",
+              "account_due_date": "2027-07-31", "annual_return_date": "2026-09-28", "primary_ssic_code": "62021",
+              "secondary_ssic_code": "64201", "primary_user_described_activity": "na", "no_of_officers": "14",
+              "former_entity_name1": "A.F.T. SEA", "former_entity_name2": "ASPIRE SOUTH EAST ASIA",
+              "former_entity_name3": "na", "name_of_audit_firm1": "na"}
+
+    def sg(self, detail=None, siblings=(), uen_rows=None, query="201928362E", today=dt.date(2026, 11, 30)):
+        urls, slept = [], []
+
+        def get(url):
+            urls.append(url)
+            if "collections/2/metadata" in url:
+                return json.dumps({"data": {"collectionMetadata": {"lastUpdatedAt": "2026-11-16T10:11:51+08:00"}}})
+            q = urllib.parse.parse_qs(urllib.parse.urlparse(url).query)
+            filters = json.loads(q["filters"][0])
+            if q["resource_id"][0] == sg.SG_UEN_DATASET and "reg_postal_code" in filters:
+                rows = [self.UEN_ROW] + list(siblings)
+            elif q["resource_id"][0] == sg.SG_UEN_DATASET:
+                rows = [self.UEN_ROW] if uen_rows is None else uen_rows
+            else:
+                rows = [detail if detail is not None else self.DETAIL]
+            return json.dumps({"success": True, "result": {"records": rows}})
+        return list(sg.sg_report(query, siblings=bool(siblings), fetcher=get, today=today, sleep=slept.append)), urls, slept
+
+    def test_profile_from_both_datasets_paced(self):
+        out, urls, slept = self.sg()
+        p = out[0]
+        self.assertEqual((p["status"], p["incorporated"], p["officers"], p["account_due_date"], p["data_date"]),
+                         ("Live Company", "2019-08-28", 14, "2027-07-31", "2026-11-16"))
+        self.assertEqual(p["address"], "158 CECIL STREET, #09-01, Singapore 069545")
+        self.assertEqual(p["former_names"], ["A.F.T. SEA", "ASPIRE SOUTH EAST ASIA"])
+        self.assertIn(sg.SG_DETAIL_DATASETS["A"], urls[1])  # the detail dataset for the name's first letter
+        self.assertEqual(slept, [sg.SG_PAUSE])  # 4 datastore calls per 10 seconds
+        self.assertFalse([r for r in out if r["type"] == "sg_flag"])
+
+    def test_struck_off_and_overdue_accounts_flags(self):
+        out, _, _ = self.sg(detail={**self.DETAIL, "entity_status_description": "Struck Off"})
+        self.assertEqual([(f["flag"], f["severity"]) for f in out if f["type"] == "sg_flag"], [("not live", "major")])
+        out, _, _ = self.sg(detail={**self.DETAIL, "account_due_date": "2026-07-31"})
+        self.assertEqual([(f["flag"], f["severity"]) for f in out if f["type"] == "sg_flag"],
+                         [("accounts past due date", "review")])
+
+    def test_siblings_registered_only_and_name_sharing_first(self):
+        sibs = [{"uen": "1", "entity_name": "GRAYLING ASIA PTE LIMITED", "uen_status_desc": "Registered"},
+                {"uen": "2", "entity_name": "AFT SG 2 PTE. LTD.", "uen_status_desc": "Registered"},
+                {"uen": "3", "entity_name": "ASPIRE FT PTE. LTD.", "uen_status_desc": "Registered"}]
+        out, urls, _ = self.sg(siblings=sibs)
+        got = [(r["name"], r["shares_name"]) for r in out if r["type"] == "sg_sibling"]
+        # "Asia" from a former name does not count; the former name's initials (AFT) do
+        self.assertEqual(got, [("AFT SG 2 PTE. LTD.", True), ("ASPIRE FT PTE. LTD.", True),
+                               ("GRAYLING ASIA PTE LIMITED", False)])
+        self.assertIn("Registered", urllib.parse.unquote(urls[-1]))
+
+    def test_name_lookup_and_unknown(self):
+        out, urls, _ = self.sg(query="Aspire FT Holding Pte. Ltd.")
+        self.assertIn("ASPIRE FT HOLDING PTE. LTD.", urllib.parse.unquote_plus(urls[0]))
+        out, _, _ = self.sg(uen_rows=[])
+        self.assertEqual(out[0]["type"], "sg_note")
+
+    def test_share_allotment_due_within_a_month(self):
+        late = {"type": "SH01", "date": "2026-07-14", "description_values": {"date": "2025-10-31"}}
+        f = uk.late_filing(late, "ltd")
+        self.assertEqual((f["flag"], f["severity"], f["event_date"]), ("late filing", "minor", "2025-10-31"))
+        self.assertEqual(f["days_late"], (dt.date(2026, 7, 14) - dt.date(2025, 11, 30)).days)
+        self.assertIsNone(uk.late_filing({"type": "SH01", "date": "2025-11-20",
+                                          "description_values": {"date": "2025-10-31"}}, "ltd"))
+
+    def test_dotted_initials_are_one_word(self):
+        self.assertEqual(gleif.distinctive_words("A.F.T. SEA"), {"aft", "sea"})
+        self.assertFalse(us._name_match("A.F.T. SEA", "Sevastopol Sea Port"))
+        self.assertTrue(us._name_match("A.F.T. SEA", "AFT SEA PTE. LTD."))
+        self.assertTrue(us._name_match("AFT SEA", "A.F.T. SEA"))
+
+    def test_warn_takes_several_names(self):
+        tx = [{"job_site_name": "AFT US LLC", "notice_date": "2026-03-01T00:00:00.000", "total_layoff_number": "60",
+               "city_name": "Austin"}]
+        asked = []
+
+        def get(url):
+            asked.append(url)
+            if url == us.CA_WARN:
+                raise common.FetchError("HTTP 503")
+            return json.dumps(tx).encode()
+        out = list(us.warn_report(["Aspire", "AFT US LLC"], get))
+        self.assertEqual([r["company"] for r in out if r["type"] == "warn_notice"], ["AFT US LLC"])
+        self.assertEqual(asked.count(us.CA_WARN), 1)
+        self.assertEqual(out[-1]["query"], ["Aspire", "AFT US LLC"])
+
+    def test_board_names_from_company_name_and_unknown_jobs_host(self):
+        self.assertEqual(web.board_labels("https://aspireapp.com/careers", ["Aspire"]), ["aspireapp", "aspire"])
+
+        def get(url):
+            if url.startswith("https://aspireapp.com"):
+                return '<a href="https://people-jobs.com/public/careers/aspire">Open roles</a>'
+            raise common.FetchError("HTTP 404")
+        out = list(web.jobs_report("https://aspireapp.com/careers", fetcher=get, names=["Aspire"]))
+        self.assertEqual((out[-1]["type"], out[-1]["provider"]), ("jobs_board_unsupported", "people-jobs.com"))
 
 
 if __name__ == "__main__":

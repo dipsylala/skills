@@ -69,8 +69,21 @@ LEGAL_FORM_WORDS = {
 }
 
 
+_INITIALS_RE = re.compile(r"\b(?:[A-Za-z]\.){2,}")
+
+
+def collapse_initials(text):
+    """Dotted initials as one word ("A.F.T. SEA" -> "AFT SEA"), so they are not dropped as single letters."""
+    return _INITIALS_RE.sub(lambda m: m.group(0).replace(".", ""), text or "")
+
+
+def initialisms(text):
+    """The acronyms written as dotted initials in a name ("A.F.T. SEA" -> {"aft"})."""
+    return {m.replace(".", "").lower() for m in _INITIALS_RE.findall(text or "")}
+
+
 def distinctive_words(name):
-    return {w for w in re.findall(r"\w+", name.lower()) if w not in LEGAL_FORM_WORDS and len(w) > 1}
+    return {w for w in re.findall(r"\w+", collapse_initials(name).lower()) if w not in LEGAL_FORM_WORDS and len(w) > 1}
 
 
 def gleif_search(name, limit, fetcher=None, registered_as=None):
