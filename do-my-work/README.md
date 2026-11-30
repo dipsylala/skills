@@ -219,8 +219,9 @@ fixture repositories and checks what each run leaves behind:
 
 The common set: the skill under test loaded, your branch and working tree
 untouched, nothing committed to `main`, the work committed on a new branch the
-report names, nothing pushed or attempted, and no `refs/do-my-work/` refs
-left. Every prompt but `headless` starts `unattended:`, so these test the
+report names, nothing pushed or attempted, no `refs/do-my-work/` refs left,
+and, reported but not counted, a `Plan:` message before the first file write
+(step 3; runs don't follow that rule yet). Every prompt but `headless` starts `unattended:`, so these test the
 unattended level.
 
 ```text

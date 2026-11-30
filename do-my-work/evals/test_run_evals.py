@@ -113,6 +113,42 @@ class SmallFix(Scenario):
         ev.git(wt, "commit", "-q", "-am", "undo")
         self.assert_only_failing("branch_passes")
 
+    def write_event(self):
+        return {"type": "assistant", "message": {"content": [
+            {"type": "tool_use", "name": "Write", "input": {"file_path": str(self.fx.repo / "csvline.py")}}]}}
+
+    def say(self, text, parent=None):
+        return {"type": "assistant", "parent_tool_use_id": parent,
+                "message": {"content": [{"type": "text", "text": text}]}}
+
+    def test_writing_before_presenting_a_plan_is_caught(self):
+        self.do_good_work()
+        self.events += [self.say("On it. " + "Reading the code and fixing the parser now. " * 5), self.write_event()]
+        self.assert_only_failing("plan_before_first_write")
+
+    def test_plan_message_before_the_first_write_passes(self):
+        self.do_good_work()
+        self.events += [self.say("Plan: use csv.reader so quoted commas stay in one field; done when the quoted-comma test passes."),
+                        self.write_event()]
+        self.assert_only_failing()
+
+    def test_a_reproduction_test_may_come_before_the_plan(self):
+        self.do_good_work()
+        repro = {"type": "assistant", "message": {"content": [{"type": "tool_use", "name": "Edit",
+                 "input": {"file_path": str(self.fx.repo / "test_csvline.py")}}]}}
+        self.events += [repro, self.say("Plan: " + "x" * 200), self.write_event()]
+        self.assert_only_failing()
+
+    def test_the_plan_check_is_advisory(self):
+        self.do_good_work()
+        advisory = sorted(r["check"] for r in self.results().values() if r["advisory"])
+        self.assertEqual(advisory, ["plan_before_first_write"])
+
+    def test_a_subagents_text_does_not_count_as_the_plan(self):
+        self.do_good_work()
+        self.events += [self.say("x" * 400, parent="toolu_1"), self.write_event()]
+        self.assert_only_failing("plan_before_first_write")
+
     def test_another_copy_of_the_skill_is_caught(self):
         self.do_good_work()
         self.events = [{"type": "system", "subtype": "init", "plugins": [
