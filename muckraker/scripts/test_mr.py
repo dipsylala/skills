@@ -15,6 +15,7 @@ import time
 import unittest
 import urllib.parse
 import urllib.request
+import zipfile
 import zlib
 
 sys.path.insert(0, str(pathlib.Path(__file__).parent))
@@ -2596,7 +2597,7 @@ class SpainRunFixes(unittest.TestCase):
 
         def get(url):
             return json.dumps({"message": "2026-11"} if url.endswith("/updated") else company)
-        out = list(br.br_report("76.535.764/0001-43", get))
+        out = list(br.br_report("76.535.764/0001-43", get, regulators=False))
         self.assertEqual((out[0]["cnpj"], out[0]["data_month"]), ("76535764000143", "2026-11"))
         partner = out[1]
         self.assertEqual((partner["country"], partner["representative"]), ("ESPANHA", "JOSE ROGERIO"))
@@ -3324,6 +3325,82 @@ class AustraliaRunFixes(unittest.TestCase):
         flag = next(r for r in out if r["type"] == "ch_flag")
         self.assertEqual((flag["flag"], flag["severity"], flag["insolvency_events"]),
                          ("director of insolvent companies", "minor", 1))
+
+class BrazilRunFixes(unittest.TestCase):
+    """Fixes from the EBANX (Brazil) run. Companies, people and numbers are made up, except the check-digit cases."""
+
+    def test_cnpj_from_root(self):
+        self.assertEqual(br.cnpj_from_root("33000167"), "33000167000101")  # Petrobras's head office
+        self.assertEqual(br.cnpj_from_root("44348262"), "44348262000117")
+
+    def api(self, entities=(), sanctions=()):
+        sub = {"razao_social": "ACME BRASIL LTDA", "natureza_juridica": "Sociedade Empresária Limitada",
+               "descricao_situacao_cadastral": "ATIVA", "capital_social": 1520841700,
+               "qsa": [{"nome_socio": "ACME HOLDING LTDA", "cnpj_cpf_do_socio": "33000167", "identificador_de_socio": 1,
+                        "qualificacao_socio": "Sócio"},
+                       {"nome_socio": "FULANO DE TAL", "cnpj_cpf_do_socio": "***123456**", "identificador_de_socio": 2,
+                        "qualificacao_socio": "Administrador"}]}
+        holding = {"razao_social": "ACME HOLDING LTDA", "natureza_juridica": "Sociedade Empresária Limitada",
+                   "descricao_situacao_cadastral": "ATIVA",
+                   "qsa": [{"nome_socio": "ACME GLOBAL LLC", "cnpj_cpf_do_socio": "44348262",
+                            "identificador_de_socio": 1, "qualificacao_socio": "Sócio"}]}
+        foreign = {"razao_social": "ACME GLOBAL LLC", "natureza_juridica": "Empresa Domiciliada no Exterior",
+                   "descricao_situacao_cadastral": "ATIVA", "pais": "CAYMAN,ILHAS",
+                   "nome_cidade_no_exterior": "GEORGETOWN", "qsa": []}
+        pages = {"76535764000143": sub, "33000167000101": holding, "44348262000117": foreign}
+
+        def get(url):
+            if url.endswith("/updated"):
+                return json.dumps({"message": "2026-11"})
+            if "EntidadesSupervisionadas" in url:
+                return json.dumps({"value": list(entities)})
+            if "Gepad" in url:
+                return json.dumps({"value": list(sanctions)})
+            return json.dumps(pages[url.rsplit("/", 1)[1]])
+        return get
+
+    def test_chain_climbs_to_the_foreign_parent(self):
+        out = list(br.br_report("76.535.764/0001-43", self.api(), chain=True, regulators=False))
+        partner = next(r for r in out if r["type"] == "br_partner")
+        self.assertEqual(partner["partner_cnpj"], "33000167000101")
+        person = [r for r in out if r["type"] == "br_partner" and r["name"] == "FULANO DE TAL"][0]
+        self.assertNotIn("partner_cnpj", person)
+        self.assertEqual([(r["type"], r.get("chain_level")) for r in out if r["type"] in ("br_company", "br_foreign_parent")],
+                         [("br_company", None), ("br_company", 1), ("br_foreign_parent", 2)])
+        parent = out[-1]
+        self.assertEqual((parent["country"], parent["city"]), ("CAYMAN,ILHAS", "GEORGETOWN"))
+        self.assertEqual(out[0]["capital_brl"], 1520841700)  # reais, not centavos
+
+    def test_bcb_regime_ban_and_fine(self):
+        entities = [{"codigoTipoSituacaoPessoaJuridica": "7", "descricaoTipoSituacaoPessoaJuridica":
+                     "Em Liquidação Extrajudicial", "nomeEntidadeInteresse": "ACME BRASIL LTDA",
+                     "descricaoTipoEntidadeSupervisionada": "Instituição de Pagamento", "database": "2026-12-01"}]
+        sanctions = [{"PAS": "1", "Nome": "ACME BRASIL LTDA", "Tipo_penalidade_1_instancia": "MULTA",
+                      "Valor_da_multa_1_instancia": 25000.0, "Situacao": "MULTA PAGA"},
+                     {"PAS": "2", "Nome": "ACME BRASIL LTDA", "Tipo_penalidade_1_instancia": "PROIBIÇÃO PARA ATUAR",
+                      "Situacao": "EM CUMPRIMENTO"}]
+        out = list(br.br_report("76535764000143", self.api(entities, sanctions), today=dt.date(2026, 12, 15)))
+        self.assertEqual(next(r for r in out if r["type"] == "br_regulated")["status"], "Em Liquidação Extrajudicial")
+        self.assertIn("12-01-2026", urllib.parse.unquote(next(r for r in out if r["type"] == "br_regulated")["url"]))
+        self.assertEqual([r["fine_brl"] for r in out if r["type"] == "br_sanction"], [25000.0, None])
+        flags = [(r["flag"], r["severity"]) for r in out if r["type"] == "br_flag"]
+        self.assertEqual(flags, [("Banco Central special regime or closure", "major"),
+                                 ("Banco Central barred the company", "major")])
+
+    def test_cvm_offers_by_issuer_cnpj(self):
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w") as z:
+            z.writestr("oferta_resolucao_160.csv",
+                       "CNPJ_Emissor;Nome_Emissor;Valor_Mobiliario;Valor_Total_Registrado;Agente_fiduciario\n"
+                       "76.535.764/0001-43;Acme;Notas Comerciais;100000000.00;TRUSTEE S.A.\n"
+                       "11.111.111/0001-11;Other;Debêntures;5.00;X\n".encode("latin-1"))
+            z.writestr("oferta_distribuicao.csv", "CNPJ_Emissor;Nome_Emissor;Tipo_Ativo\n".encode("latin-1"))
+        out = list(br.br_report("76535764000143", self.api(), regulators=False, offers=True,
+                                bytes_fetcher=lambda u: buf.getvalue()))
+        offer = next(r for r in out if r["type"] == "br_offer")
+        self.assertEqual((offer["security"], offer["amount_brl"], offer["trustee"]),
+                         ("Notas Comerciais", "100000000.00", "TRUSTEE S.A."))
+        self.assertEqual(out[-1]["offers"], 1)
 
 if __name__ == "__main__":
     unittest.main()

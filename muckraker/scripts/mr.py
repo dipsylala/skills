@@ -26,7 +26,7 @@ import mrlib  # noqa: E402
 from mrlib import common, documents, gleif, registers, screening, sec, uk, us, verify, web  # noqa: E402
 from mrlib.registers import au, br, ca, chz, dk, es, fi, fr, hk, ie, il, lu, no, sg, vat  # noqa: E402
 
-MRLIB_VERSION = "5"  # bump with mrlib.VERSION whenever the two change together
+MRLIB_VERSION = "6"  # bump with mrlib.VERSION whenever the two change together
 
 
 def check_mrlib():
@@ -200,9 +200,15 @@ def main(argv=None):
     s.add_argument("country", help="two-letter EU country code (EL or GR for Greece)")
     s.add_argument("number", help="the VAT number, with or without the country prefix (IT 10927360015)")
 
-    s = sub.add_parser("br", help="Brazil: Receita Federal CNPJ open data: status, special situation, capital, "
-                                  "partners and administrators")
+    s = sub.add_parser("br", help="Brazil: Receita Federal CNPJ open data (status, special situation, capital, "
+                                  "partners), Banco Central authorisation and sanctions, and CVM public offers")
     s.add_argument("cnpj", help="a 14-digit CNPJ")
+    s.add_argument("--chain", action="store_true", help="follow corporate partners up the ownership chain to a "
+                                                         "foreign parent")
+    s.add_argument("--offers", action="store_true", help="also read CVM's public offers file (about 6 MB) for the "
+                                                          "company's debentures, notes and shares")
+    s.add_argument("--no-regulators", action="store_true", help="skip Banco Central's supervised entities and "
+                                                                 "sanctions")
 
     s = sub.add_parser("no", help="Norway: Brønnøysund profile, officers, accounts and announcements, with late-filing "
                                   "and bankruptcy flags")
@@ -337,7 +343,7 @@ def main(argv=None):
             for r in vat.vat_report(a.country, a.number):
                 common.emit(r)
         elif a.cmd == "br":
-            for r in br.br_report(a.cnpj):
+            for r in br.br_report(a.cnpj, chain=a.chain, regulators=not a.no_regulators, offers=a.offers):
                 common.emit(r)
         elif a.cmd == "sg":
             for r in sg.sg_report(a.uen_or_name, a.siblings):
