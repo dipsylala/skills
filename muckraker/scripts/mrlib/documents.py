@@ -278,6 +278,7 @@ _PDF_TEXT_TOKEN_RE = re.compile(
     rb"|\[|\]"
     rb"|/([^\s/\[\]()<>]+)\s+" + _PDF_NUM + rb"\s+Tf\b"   # font selection
     rb"|(" + _PDF_NUM + rb")\s+(" + _PDF_NUM + rb")\s+T[dD]\b"
+    rb"|(?:" + _PDF_NUM + rb"\s+){3}(" + _PDF_NUM + rb")\s+" + _PDF_NUM + rb"\s+(" + _PDF_NUM + rb")\s+Tm\b"
     rb"|" + _PDF_NUM +
     rb"|T\*|Tj|TJ|'|\"|ET\b|BT\b", re.S)
 _PDF_ESCAPES = {b"n": b"\n", b"r": b"\r", b"t": b"\t", b"b": b"\b", b"f": b"\f",
@@ -310,6 +311,7 @@ def _pdf_hex(raw):
 
 MAX_PDF_OBJECTS = 200000
 MAX_PDF_DECODED = common.MAX_BODY  # decompressed bytes across all of a PDF's streams
+_PDF_NOT_TEXT_RE = re.compile(rb"/Subtype\s*/(?:Image|Type1C|CIDFontType0C|OpenType)\b|/Length[123]\b")
 
 
 def _pdf_objects(pdf):
@@ -327,14 +329,18 @@ def _pdf_objects(pdf):
             continue
         d, data = body[:split.start()], body[split.end():]
         data = data[:data.rfind(b"endstream")].rstrip(b"\r\n")
-        if re.search(rb"/Filter\s*/FlateDecode\b", d):
+        if _PDF_NOT_TEXT_RE.search(d):  # images and embedded font programs hold no text: skip them
+            data = None
+        elif re.search(rb"/Filter\s*/FlateDecode\b", d):
             z = zlib.decompressobj()
+            cap = min(MAX_PAGE_BITMAP, MAX_PDF_DECODED - decoded + 1)
             try:
-                data = z.decompress(data, min(MAX_PAGE_BITMAP, MAX_PDF_DECODED - decoded + 1))
+                data = z.decompress(data, cap)
             except zlib.error:
                 data = None
             if z.unconsumed_tail:
-                raise ValueError("a stream decompresses to more than a page's worth of data")
+                raise ValueError("a stream decompresses to more than a page's worth of data" if cap == MAX_PAGE_BITMAP
+                                 else f"the PDF's streams decompress to more than {MAX_PDF_DECODED} bytes")
         elif re.search(rb"/Filter", d):
             data = None
         if data:
@@ -342,7 +348,44 @@ def _pdf_objects(pdf):
             if decoded > MAX_PDF_DECODED:
                 raise ValueError(f"the PDF's streams decompress to more than {MAX_PDF_DECODED} bytes")
         objects[int(m.group(1))] = (d, data)
+    # PDF 1.5+ files (large offer documents) keep most objects, pages included, compressed inside object streams
+    for d, data in [v for v in objects.values() if v[1] and re.search(rb"/Type\s*/ObjStm\b", v[0])]:
+        first = re.search(rb"/First\s+(\d+)", d)
+        if not first:
+            continue
+        first = int(first.group(1))
+        nums = [int(x) for x in re.findall(rb"\d+", data[:first])]
+        pairs = list(zip(nums[0::2], nums[1::2]))
+        for i, (num, off) in enumerate(pairs):
+            if len(objects) >= MAX_PDF_OBJECTS:
+                raise ValueError(f"more than {MAX_PDF_OBJECTS} objects in the PDF")
+            end = first + pairs[i + 1][1] if i + 1 < len(pairs) else len(data)
+            objects.setdefault(num, (data[first + off:end], None))
     return objects
+
+
+def _pdf_page_order(objects):
+    """Page object numbers in reading order, from the catalog's page tree; file order if there is no tree."""
+    order, seen = [], set()
+
+    def walk(num, depth):
+        if num in seen or depth > 50:
+            return
+        seen.add(num)
+        d = objects.get(num, (b"", None))[0]
+        kids = re.search(rb"/Kids\s*\[([^\]]*)\]", d)
+        if kids:
+            for ref in re.findall(rb"(\d+)\s+\d+\s+R", kids.group(1)):
+                walk(int(ref), depth + 1)
+        elif re.search(rb"/Type\s*/Page\b(?!s)", d):
+            order.append(num)
+    for d, _ in objects.values():
+        if re.search(rb"/Type\s*/Catalog\b", d):
+            root = re.search(rb"/Pages\s*(\d+)\s+\d+\s+R", d)
+            if root:
+                walk(int(root.group(1)), 0)
+            break
+    return order or [n for n, (d, _) in objects.items() if re.search(rb"/Type\s*/Page\b(?!s)", d)]
 
 
 def _pdf_resolve(objects, value):
@@ -428,6 +471,19 @@ def pdf_content_text(content, fonts=None):
     """Text shown by a page content stream: strings drawn with Tj, TJ, ' and ",
     decoded through each font's ToUnicode map, with line breaks where the text moves down."""
     fonts, out, in_array, font = fonts or {}, [], False, None
+    # where the text sits, known once a text block sets its matrix (Tm): a block that continues the last one's
+    # line (a word split across blocks, as in large offer documents) joins it instead of breaking the word
+    y = scale = last_y = None
+    block_ended = False
+    # a marked-content property list (/Span <</Lang (en-GB)>> BDC) holds strings that are not drawn
+    content = re.sub(rb"<<[^<>]*>>\s*BDC\b", b" ", content)
+
+    def show(text):
+        nonlocal block_ended, last_y
+        if block_ended and not (y is not None and last_y is not None and abs(y - last_y) < 1):
+            out.append("\n")
+        block_ended, last_y = False, y
+        out.append(text)
     for m in _PDF_TEXT_TOKEN_RE.finditer(content):
         tok = m.group(0)
         if m.group(1) is not None:  # Tf
@@ -435,39 +491,50 @@ def pdf_content_text(content, fonts=None):
         elif m.group(2) is not None:  # Td / TD
             if float(m.group(3)) != 0:  # a move along the line only places the next glyph; spaces are glyphs
                 out.append("\n")
+                if y is not None:
+                    y += float(m.group(3)) * scale
+        elif m.group(4) is not None:  # Tm
+            scale, y = float(m.group(4)), float(m.group(5))
+        elif tok == b"BT":
+            y = scale = None
         elif tok.startswith(b"("):
-            out.append(_pdf_decode(_pdf_literal(tok), font))
+            show(_pdf_decode(_pdf_literal(tok), font))
         elif tok.startswith(b"<"):
-            out.append(_pdf_decode(_pdf_hex(tok), font))
+            show(_pdf_decode(_pdf_hex(tok), font))
         elif tok == b"[":
             in_array = True
         elif tok == b"]":
             in_array = False
         elif in_array and re.fullmatch(_PDF_NUM, tok) and float(tok) < -200:
             out.append(" ")  # a wide kerning gap inside TJ is a space
-        elif tok in (b"T*", b"'", b'"', b"ET"):
+        elif tok == b"ET":
+            block_ended = True
+        elif tok in (b"T*", b"'", b'"'):
             out.append("\n")
+            y = None
     # some exporters draw each glyph in its own text block, one character per line: re-join runs of three or
     # more single-character lines (a space glyph keeps its place) before blank lines are dropped
     text = re.sub(r"(?m)^(?:[^\n]\n){2,}[^\n]$", lambda m: m.group(0).replace("\n", ""), "".join(out))
     return re.sub(r"[ \t]+", " ", re.sub(r"\n\s*\n+", "\n", text)).strip()
 
 
-def pdf_text(pdf):
-    """The text layer of a PDF made by software (not a scan), one block per page,
-    in file order."""
-    objects, cache, blocks = _pdf_objects(pdf), {}, []
-    for d, _ in list(objects.values()):
-        if not re.search(rb"/Type\s*/Page\b(?!s)", d):
-            continue
+def pdf_pages(pdf):
+    """The text layer of a PDF made by software (not a scan), one string per page in
+    reading order ("" for a page with no text)."""
+    objects, cache, pages = _pdf_objects(pdf), {}, []
+    for num in _pdf_page_order(objects):
+        d = objects[num][0]
         fonts = _pdf_page_fonts(objects, d, cache)
         contents = re.search(rb"/Contents\s*(\[[^\]]*\]|\d+\s+\d+\s+R)", d)
         refs = re.findall(rb"(\d+)\s+\d+\s+R", contents.group(1)) if contents else []
         content = b"\n".join(objects.get(int(r), (b"", None))[1] or b"" for r in refs)
-        text = pdf_content_text(content, fonts)
-        if text:
-            blocks.append(text)
-    return blocks
+        pages.append(pdf_content_text(content, fonts))
+    return pages
+
+
+def pdf_text(pdf):
+    """The text layer of a PDF made by software (not a scan), one block per page that has text."""
+    return [t for t in pdf_pages(pdf) if t]
 
 
 def pdf_plain_text(pdf):
@@ -478,10 +545,17 @@ def pdf_plain_text(pdf):
         return ""
 
 
-def pdf_text_records(pdf, source):
-    blocks = pdf_text(pdf)
-    if blocks:
-        yield {"type": "pdf_text", "source": source, "blocks": len(blocks), "text": "\n\n".join(blocks)}
-    else:
+def pdf_text_records(pdf, source, pages=None):
+    """One pdf_text record for the whole text layer or, with `pages` (a set of page
+    numbers as a PDF reader counts them), one pdf_page record per chosen page."""
+    texts = pdf_pages(pdf)
+    if not any(texts):
         yield {"type": "pdf_no_text", "source": source,
                "note": "no text layer (a scan); save its pages as images with mr.py uk-pages and read those"}
+    elif pages:
+        for n in sorted(p for p in pages if 1 <= p <= len(texts)):
+            yield {"type": "pdf_page", "source": source, "page": n, "of": len(texts), "text": texts[n - 1]}
+    else:
+        blocks = [t for t in texts if t]
+        yield {"type": "pdf_text", "source": source, "pages": len(texts), "blocks": len(blocks),
+               "text": "\n\n".join(blocks)}

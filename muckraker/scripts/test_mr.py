@@ -21,7 +21,7 @@ import zlib
 sys.path.insert(0, str(pathlib.Path(__file__).parent))
 import mr  # noqa: E402
 from mrlib import common, documents, gleif, registers, screening, sec, uk, us, verify, web  # noqa: E402
-from mrlib.registers import au, br, ca, chz, dk, es, fi, fr, hk, ie, il, lu, mx, no, sg, vat  # noqa: E402
+from mrlib.registers import au, br, ca, chz, dk, es, fi, fr, hk, ie, il, ind, lu, mx, no, sg, vat  # noqa: E402
 
 FIXTURES = pathlib.Path(__file__).parent / "fixtures"
 
@@ -3469,6 +3469,133 @@ class MexicoRunFixes(unittest.TestCase):
                 common.emit = emit
         self.assertTrue(out[0]["found"])
         self.assertTrue(out[1]["no_text_layer"])
+
+
+def objstm_pdf():
+    """A PDF 1.5 file like a large offer document: the page tree, both pages and the font sit inside an object
+    stream, the page tree lists page 2's object first, a page's words are split across text blocks placed by Tm,
+    text carries marked-content property lists, and an image stream inflates past the decompression cap."""
+    page_b = zlib.compress(b"/Span <</Lang (en-GB)>> BDC BT /F1 10 Tf 1 0 0 1 72 700 Tm (Excep) Tj ET EMC "
+                           b"BT /F1 10 Tf 1 0 0 1 98 700 Tm (t as disclosed) Tj ET "
+                           b"BT /F1 10 Tf 1 0 0 1 72 680 Tm (next line) Tj ET")
+    page_a = zlib.compress(b"BT /F1 10 Tf 1 0 0 1 72 700 Tm (Cover) Tj ET")
+    image = zlib.compress(b"\0" * 50_000)
+    inner = [b"<< /Type /Pages /Kids [4 0 R 3 0 R] /Count 2 >>",
+             b"<< /Type /Page /Parent 2 0 R /Resources << /Font << /F1 5 0 R >> >> /Contents 8 0 R >>",
+             b"<< /Type /Page /Parent 2 0 R /Resources << /Font << /F1 5 0 R >> >> /Contents 7 0 R >>",
+             b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>"]
+    offsets, body = [], b""
+    for o in inner:
+        offsets.append(len(body))
+        body += o + b"\n"
+    header = b" ".join(b"%d %d" % (n, off) for n, off in zip((2, 3, 4, 5), offsets)) + b"\n"
+    objstm = zlib.compress(header + body)
+    objs = [(1, b"<< /Type /Catalog /Pages 2 0 R >>"),
+            (6, b"<< /Type /ObjStm /N 4 /First %d /Length %d /Filter /FlateDecode >>\nstream\n" % (len(header), len(objstm))
+             + objstm + b"\nendstream"),
+            (7, b"<< /Length %d /Filter /FlateDecode >>\nstream\n" % len(page_a) + page_a + b"\nendstream"),
+            (8, b"<< /Length %d /Filter /FlateDecode >>\nstream\n" % len(page_b) + page_b + b"\nendstream"),
+            (9, b"<< /Type /XObject /Subtype /Image /Width 500 /Height 100 /BitsPerComponent 8 /Filter /FlateDecode "
+                b"/Length %d >>\nstream\n" % len(image) + image + b"\nendstream")]
+    return b"%PDF-1.7\n" + b"".join(b"%d 0 obj\n" % n + o + b"\nendobj\n" for n, o in objs)
+
+
+class IndiaRunFixes(unittest.TestCase):
+    """Fixes from the Zepto (India) run. Companies and announcements are made up."""
+
+    IBBI = """<table><thead><tr><th>Type of PA</th></tr></thead><tbody>
+      <tr><td> Public Announcement of Corporate Insolvency Resolution Process </td><td> 12-05-2025 </td>
+      <td style="width:10%"> 26-05-2025 </td><td> Shelfco Retail Private Limited </td>
+      <td> ACMEKART TECHNOLOGIES PRIVATE LIMITED </td><td> Mr. A. Professional </td>
+      <!----<td>1 Road, Delhi</td>---->
+      <td style="text-align:center"><a href=https://ibbi.gov.in//uploads/announcement/abc.pdf download>(7 KB)</a></td>
+      <td> </td></tr>
+      <tr><td> Public Announcement of Liquidation Process </td><td> 01-01-1970 </td><td> 01-01-1970 </td>
+      <td> ACMEKART WHOLESALE PRIVATE LIMITED </td><td> </td><td> B. Liquidator </td>
+      <td><a href=https://ibbi.gov.in//uploads/announcement/def.pdf download>(6 MB)</a></td><td></td></tr>
+      <tr><td> Public Announcement of Corporate Insolvency Resolution Process </td><td> 01-02-2024 </td>
+      <td> 15-02-2024 </td><td> Acmekartel Foods Private Limited </td><td> X Bank </td><td> C. IP </td>
+      <td></td><td></td></tr>
+    </tbody></table>"""
+    SEBI = """<table id='sample_1'><tbody>
+      <tr role='row' class='odd'><td>Jun 30, 2026</td>
+      <td><a href="https://www.sebi.gov.in/enforcement/orders/jun-2026/order-in-the-matter-of-acmekart-wholesale_1.html"
+      title="x" class="points"> Order in the matter of Acmekart Wholesale Private Limited </a></tr>
+      <tr role='row' class='odd'><td>Jan 2, 2026</td>
+      <td><a href="https://www.sebi.gov.in/enforcement/orders/jan-2026/other_2.html"> Order in the matter of Other Ltd </a></tr>
+    </tbody></table>"""
+
+    def test_ibbi_debtor_and_applicant_roles_and_sebi_orders(self):
+        out = list(ind.ind_report(["Acmekart Technologies Pvt Ltd", "Acmekart Wholesale"],
+                                  fetcher=lambda u: self.IBBI if "ibbi" in u else self.SEBI))
+        anns = [(r["role"], r["corporate_debtor"]) for r in out if r["type"] == "ind_ibbi_announcement"]
+        self.assertEqual(anns, [("applicant", "Shelfco Retail Private Limited"),
+                                ("debtor", "ACMEKART WHOLESALE PRIVATE LIMITED")])  # Acmekartel shares no whole word
+        liquidation = next(r for r in out if r.get("role") == "debtor")
+        self.assertNotIn("date", liquidation)  # IBBI's 01-01-1970 means no date
+        self.assertEqual(liquidation["pdf"], "https://ibbi.gov.in//uploads/announcement/def.pdf")
+        flags = [r for r in out if r["type"] == "ind_flag"]
+        self.assertEqual([(f["severity"], f["quote"]) for f in flags],
+                         [("major", "Public Announcement of Liquidation Process ACMEKART WHOLESALE PRIVATE LIMITED")])
+        orders = [r["title"] for r in out if r["type"] == "ind_sebi_order"]
+        self.assertEqual(orders, ["Order in the matter of Acmekart Wholesale Private Limited"])
+        self.assertEqual((out[-1]["debtor"], out[-1]["applicant"], out[-1]["sebi_orders"]), (1, 1, 1))
+
+    def test_ibbi_unreachable_is_reported_not_fatal(self):
+        def get(url):
+            raise common.FetchError("HTTP 503")
+        out = list(ind.ind_report(["Acmekart"], fetcher=get))
+        self.assertEqual([r["part"] for r in out if r["type"] == "ind_unavailable"],
+                         ["IBBI public announcements", "SEBI enforcement orders"])
+
+    def test_pdf_text_reads_object_streams_in_page_order(self):
+        saved = documents.MAX_PDF_DECODED
+        documents.MAX_PDF_DECODED = 20_000  # the image alone inflates past this; it must be skipped, not decoded
+        try:
+            pages = documents.pdf_pages(objstm_pdf())
+        finally:
+            documents.MAX_PDF_DECODED = saved
+        self.assertEqual(pages, ["Cover", "Except as disclosed\nnext line"])
+        [r] = documents.pdf_text_records(objstm_pdf(), "udrhp.pdf", pages={2})
+        self.assertEqual((r["type"], r["page"], r["of"]), ("pdf_page", 2, 2))
+        self.assertTrue(no.find_quote(r["text"].lower(), "Except as disclosed")[0] >= 0)
+
+    def test_verify_report_survives_a_socket_error_on_one_url(self):
+        def get(url):
+            if "big.pdf" in url:
+                raise FileNotFoundError(2, "No such file or directory")  # as ssl raised mid-stream in the run
+            return "<p>The board approved the plan on 1 May.</p>"
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "financials.md")
+            with open(path, "w", encoding="utf-8") as f:
+                f.write('## Red flags\n1. **A.** https://example.test/big.pdf Quote: "the auditor qualified its opinion"\n'
+                        '2. **B.** https://example.test/p Quote: "The board approved the plan"\n')
+            out = list(verify.verify_reports([path], None, fetcher=get))
+        self.assertEqual([r.get("result") for r in out[:2]], ["unreachable", "confirmed"])
+        self.assertEqual(out[-1]["unreachable"], 1)
+
+    def test_fetch_turns_any_socket_error_into_a_fetch_error(self):
+        saved = urllib.request.urlopen
+
+        def broken(*args, **kwargs):
+            raise FileNotFoundError(2, "No such file or directory")
+        urllib.request.urlopen = broken
+        try:
+            with self.assertRaises(common.FetchError):
+                common.fetch_bytes("https://example.test/big.pdf", None, retries=0)
+        finally:
+            urllib.request.urlopen = saved
+
+    def test_sg_scheme_dissolution_is_minor(self):
+        detail = {**SingaporeRunFixes.DETAIL, "entity_status_description": "Dissolved - Pursuant to Section 212(1)(D)"}
+        out, _, _ = SingaporeRunFixes("sg").sg(detail=detail)
+        self.assertEqual([(f["flag"], f["severity"]) for f in out if f["type"] == "sg_flag"],
+                         [("dissolved under a scheme", "minor")])
+
+    def test_darwinbox_board_is_named_unsupported(self):
+        self.assertEqual(web.unsupported_board('<a href="https://acme.darwinbox.in/ms/candidate/careers">Jobs</a>'),
+                         "darwinbox")
+
 
 if __name__ == "__main__":
     unittest.main()

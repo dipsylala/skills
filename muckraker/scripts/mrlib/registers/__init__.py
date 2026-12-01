@@ -89,8 +89,8 @@ Without --fy-end, the year end comes from digitally filed accounts, or the deadl
                       names, data_date
   sg_sibling          with --siblings: an entity registered at the same postal code (match it by name and unit)
   sg_unavailable      a part that could not be read: the detail record or the sibling list
-  sg_flag             a status other than live (major); accounts past their due date (review: the data is
-                      monthly, so check Bizfile)""",
+  sg_flag             a status other than live (major), or dissolved under a scheme by s.212(1)(d) (minor);
+                      accounts past their due date (review: the data is monthly, so check Bizfile)""",
     "hk": """records (the Companies Registry's open data, updated daily; HKMA and Customs lists):
   hk_company          BRN, English and Chinese names, company type, incorporation date, registered office,
                       re-domiciliation date; status is live, since the dataset holds live local companies only
@@ -134,6 +134,12 @@ Without --fy-end, the year end comes from digitally filed accounts, or the deadl
                       detail page
   mx_unavailable      a list or the register that could not be read
   mx_flag             69-B Presunto or Definitivo, or any article 69 list (major)""",
+    "ind": """records (IBBI public announcements and SEBI enforcement orders, first page of each search):
+  ind_ibbi_announcement  an announcement naming the company: role (debtor or applicant), type, announcement and
+                      last-submission dates, debtor, applicant, insolvency professional, PDF link, remarks
+  ind_sebi_order      a SEBI enforcement order whose title names the company: date, title, order page
+  ind_unavailable     a search that could not be read
+  ind_flag            an IBBI announcement with the company as the corporate debtor (major)""",
     "au": """records (ASIC's weekly company dataset and registers on data.gov.au; ABN Lookup):
   au_company          ACN, name, type, class and sub-class codes, ASIC status (code and meaning), registration
                       and deregistration dates, ABN, previous state of registration, the ASIC Connect link

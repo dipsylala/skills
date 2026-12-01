@@ -1,5 +1,6 @@
 """Quote checks and verify-report: confirm each red flag's quote on its cited page."""
 
+import http.client
 import os
 import re
 from . import common, documents
@@ -114,8 +115,8 @@ def verify_reports(paths, user_agent, fetcher=None):
                     pages[url] = ("js", no.searchable_text(body).lower())  # an app shell: the data loads later
                 else:
                     pages[url] = ("ok", no.searchable_text(body).lower())
-            except common.FetchError as e:
-                pages[url] = ("error", str(e))
+            except (common.FetchError, OSError, http.client.HTTPException) as e:  # one bad URL never ends the run
+                pages[url] = ("error", str(e) or type(e).__name__)
         return pages[url]
 
     for path in paths:
