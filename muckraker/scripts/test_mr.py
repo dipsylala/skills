@@ -20,7 +20,7 @@ import zlib
 sys.path.insert(0, str(pathlib.Path(__file__).parent))
 import mr  # noqa: E402
 from mrlib import common, documents, gleif, registers, screening, sec, uk, us, verify, web  # noqa: E402
-from mrlib.registers import br, ca, chz, dk, es, fi, fr, hk, ie, il, lu, no, sg, vat  # noqa: E402
+from mrlib.registers import au, br, ca, chz, dk, es, fi, fr, hk, ie, il, lu, no, sg, vat  # noqa: E402
 
 FIXTURES = pathlib.Path(__file__).parent / "fixtures"
 
@@ -1252,13 +1252,13 @@ class OfficersLayoffsHiring(unittest.TestCase):
         }
 
     @staticmethod
-    def appt(number, status):
+    def appt(number, status, appointed_on="2015-01-01"):
         return {"appointed_to": {"company_number": number, "company_name": f"CO {number}", "company_status": status},
-                "officer_role": "director", "appointed_on": "2015-01-01"}
+                "officer_role": "director", "appointed_on": appointed_on}
 
     def test_phoenix_pattern_and_privacy(self):
         api = self.officers_api([self.appt("01234567", "active"), self.appt("02222222", "liquidation"),
-                                 self.appt("09999999", "dissolved"), self.appt("03333333", "active"),
+                                 self.appt("09999999", "dissolved", "2018-05-01"), self.appt("03333333", "active"),
                                  self.appt("04444444", "dissolved")])  # a solvent members' liquidation
         out = list(uk.ch_officers("01234567", fake_ch(api)))
         bad = [r["company_number"] for r in out if r["type"] == "ch_officer_insolvent_company"]
@@ -3210,6 +3210,120 @@ class LateAccountsMaterialityTest(unittest.TestCase):
                              self.aa("2020-09-20", "2019-12-31")])
         self.assertEqual({k: v["severity"] for k, v in flags.items()}, {"2024-12-31": "major", "2023-12-31": "major"})
 
+
+class AustraliaRunFixes(unittest.TestCase):
+    """Fixes from the Canva (Australia) run. Company names and numbers are made up."""
+
+    VIEW = ('<table><caption><span></span>ABN details <span class="help"><a>help</a></span></caption><tbody>'
+            '<tr><th>Entity name:</th><td><span itemprop="legalName">EXAMPLE HOLDINGS PTY. LTD.</span></td></tr>'
+            '<tr><th>ABN status:</th><td>Active from 28&nbsp;Jun&nbsp;2012</td></tr>'
+            '<tr><th>Entity type:</th><td><a>Australian Private Company</a></td></tr>'
+            '<tr><th>Goods &amp; Services Tax (GST):</th><td>Registered from 01&nbsp;Jul&nbsp;2012</td></tr>'
+            '<tr><th>Main business location:</th><td><span>NSW 2010</span></td></tr></tbody></table>'
+            '<table><caption><span></span>Business name(s) <span class="help"><a>help</a></span></caption>'
+            '<tr><td colspan="2">A business name is ...</td></tr><tr><th>Business name</th><th>From</th></tr>'
+            '<tr><td><a href="x">EXAMPLE <img/></a></td><td>30&nbsp;Jul&nbsp;2019</td></tr></table>'
+            '<table><caption><span></span>ASIC registration - ACN or ARBN or ARSN or ARFN</caption>'
+            '<tr><td>684 000 001 <a href="x">View record on the ASIC website</a></td></tr></table>')
+    HISTORY = ('<table><caption><span></span>ABN details <span class="help"><a>help</a></span></caption>'
+               '<tr><th>Entity name</th><th>From</th><th>To</th></tr>'
+               '<tr><td>EXAMPLE HOLDINGS PTY. LTD.</td><td>25&nbsp;Mar&nbsp;2025</td><td>(current)</td></tr>'
+               '<tr><td>Example Inc.</td><td>28&nbsp;Jun&nbsp;2012</td><td>25&nbsp;Mar&nbsp;2025</td></tr>'
+               '<tr><th>ABN Status</th><th>From</th><th>To</th></tr>'
+               '<tr><td>Active</td><td>28&nbsp;Jun&nbsp;2012</td><td>(current)</td></tr></table>')
+
+    @staticmethod
+    def row(acn="684000001", name="EXAMPLE HOLDINGS PTY. LTD.", status="REGD", abn="13640000101", current="Y",
+            current_name=None, since=None):
+        return {"_id": int(acn), "Company Name": name, "ACN": acn, "Type": "APTY", "Class": "LMSH",
+                "Sub Class": "PROP", "Status": status, "Date of Registration": "12/03/2025",
+                "Date of Deregistration": None, "Current Name Indicator": current, "ABN": abn,
+                "Current Name": current_name, "Current Name Start Date": since}
+
+    def fetcher(self, companies, banned=(), credit=()):
+        def get(url):
+            if "abr.business.gov.au/ABN/View" in url:
+                return self.VIEW
+            if "AbnHistory" in url:
+                return self.HISTORY
+            q = urllib.parse.parse_qs(urllib.parse.urlparse(url).query)
+            records = {au.COMPANIES: companies, au.BANNED_ORGS: list(banned),
+                       au.CREDIT_LICENSEES: list(credit)}.get(q["resource_id"][0], [])
+            return json.dumps({"success": True, "result": {"records": records}})
+        return get
+
+    def test_moved_abn_former_names_and_business_names(self):
+        rows = [self.row(), self.row(name="EXAMPLE OLD NAME PTY LTD", current=None,
+                                     current_name="EXAMPLE HOLDINGS PTY. LTD.", since="20/03/2025")]
+        out = list(au.au_report("684 000 001", fetcher=self.fetcher(rows), today=dt.date(2026, 12, 1),
+                                sleep=lambda s: None))
+        company = out[0]
+        self.assertEqual((company["type"], company["status"], company["registered"]),
+                         ("au_company", "registered", "2025-03-12"))
+        self.assertEqual(next(r for r in out if r["type"] == "au_former_name")["until"], "2025-03-20")
+        abn = next(r for r in out if r["type"] == "au_abn")
+        self.assertEqual((abn["entity_name"], abn["gst"], abn["acn"]),
+                         ("EXAMPLE HOLDINGS PTY. LTD.", "Registered from 01 Jul 2012", "684000001"))
+        self.assertEqual([(r["name"], r["from"]) for r in out if r["type"] == "au_business_name"],
+                         [("EXAMPLE", "2019-07-30")])
+        self.assertEqual([(r["entity_name"], r["to"]) for r in out if r["type"] == "au_abn_history"],
+                         [("Example Inc.", "2025-03-25")])
+        flags = {r["flag"]: r["severity"] for r in out if r["type"] == "au_flag"}
+        self.assertEqual(flags, {"entity renamed in the last 24 months": "minor",
+                                 "ABN does not end in the ACN": "info"})
+        self.assertEqual((out[-1]["type"], out[-1]["flags"]), ("au_summary", 1))
+
+    def test_strike_off_banned_and_suspended_licence(self):
+        rows = [self.row(status="SOFF", abn="51684000001")]
+        banned = [{"_id": 1, "BD_ORG_NAME": "EXAMPLE HOLDINGS PTY. LTD.", "BD_ORG_TYPE": "Credit banning",
+                   "BD_ORG_START_DT": "10/04/2021", "BD_ORG_END_DT": None}]
+        credit = [{"_id": 2, "CRED_LIC_NUM": "123456", "CRED_LIC_NAME": "EXAMPLE HOLDINGS PTY. LTD.",
+                   "CRED_LIC_STATUS": "SUSP", "CRED_LIC_START_DT": "04/10/2010",
+                   "CRED_LIC_STATUS_HISTORY": "Suspended 24/09/2024"}]
+        out = list(au.au_report("684000001", fetcher=self.fetcher(rows, banned, credit), today=dt.date(2030, 1, 1),
+                                sleep=lambda s: None))
+        flags = sorted((r["severity"], r["flag"]) for r in out if r["type"] == "au_flag")
+        self.assertEqual(flags, [("major", "ASIC status: strike-off action in progress"),
+                                 ("major", "banned or disqualified organisation"),
+                                 ("review", "credit licence status SUSP")])
+        # looked up by ACN and by ABN, reported once
+        self.assertEqual(len([r for r in out if r["type"] == "au_credit_licence"]), 1)
+
+    def test_abn_finds_the_acn_and_name_lists_candidates(self):
+        out = list(au.au_report("13 640 000 101", fetcher=self.fetcher([self.row()]), licences=False,
+                                sleep=lambda s: None))
+        self.assertEqual(out[0]["acn"], "684000001")
+        rows = [self.row(), self.row("600000002", "EXAMPLE TRADING PTY LTD"),
+                self.row("600000003", "UNRELATED PTY LTD")]
+        out = list(au.au_report("Example", fetcher=self.fetcher(rows)))
+        self.assertEqual([r["acn"] for r in out if r["type"] == "au_candidate"], ["684000001", "600000002"])
+
+    def test_pdf_glyph_per_block_text_is_rejoined(self):
+        text = documents.pdf_content_text(b"BT (M) Tj ET BT (o) Tj ET BT (d) Tj ET BT ( ) Tj ET BT (S) Tj ET "
+                                          b"BT (l) Tj ET BT (a) Tj ET BT (v) Tj ET BT (e) Tj ET BT (Next line) Tj ET")
+        self.assertEqual(text, "Mod Slave\nNext line")
+        self.assertEqual(documents.pdf_content_text(b"BT (Note 1) Tj ET BT (a) Tj ET BT (b) Tj ET"), "Note 1\na\nb")
+
+    def test_page_that_fetches_its_record_is_js_page(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "us-state-registry.md")
+            with open(path, "w", encoding="utf-8") as f:
+                f.write('## Red flags\n- **Forfeited.** https://example.test/account/1 Quote: "Right to Transact '
+                        'Business in Texas: FORFEITED"\n')
+            page = ("<html><body>" + "Menu Taxes Transparency Economy Purchasing Programs About " * 40
+                    + "<script>var apiUrl = '/data/1'; function load() { fetch(apiUrl).then(r => r.json()); }"
+                    + "</script></body></html>")
+            out = list(verify.verify_reports([path], None, fetcher=lambda u: page))
+        self.assertEqual(out[0]["result"], "js_page")
+
+    def test_same_day_insolvencies_are_one_event(self):
+        base = OfficersLayoffsHiring
+        api = base.officers_api(None, [base.appt("02222222", "liquidation", "2016-03-01"),
+                                       base.appt("09999999", "dissolved", "2016-03-01")])
+        out = list(uk.ch_officers("01234567", fake_ch(api)))
+        flag = next(r for r in out if r["type"] == "ch_flag")
+        self.assertEqual((flag["flag"], flag["severity"], flag["insolvency_events"]),
+                         ("director of insolvent companies", "minor", 1))
 
 if __name__ == "__main__":
     unittest.main()

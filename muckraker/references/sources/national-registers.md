@@ -29,6 +29,7 @@ Each country has its own file in [national-registers/](national-registers/), wit
 - [Luxembourg](national-registers/luxembourg.md)
 - [Mexico](national-registers/mexico.md)
 - [Netherlands](national-registers/netherlands.md)
+- [New Zealand](national-registers/new-zealand.md)
 - [Norway](national-registers/norway.md)
 - [Singapore](national-registers/singapore.md)
 - [Spain](national-registers/spain.md)
@@ -49,6 +50,6 @@ For each other country the entity record names:
 4. **Insolvency:** any insolvency, liquidation, or winding-up notice, with its date and type.
 5. **Courts:** where the country's file names a court or regulator search, run it for the group companies' names; otherwise say under Gaps that the country's courts were not searched. The Courts agent searches only US and UK courts.
 
-For each group company that a financial regulator licenses (an e-money, payment, or investment firm, or a bank), also check that regulator's published sanctions and enforcement (the CSSF in Luxembourg, Banca d'Italia and CONSOB in Italy, the FCA in the UK, DNB and the AFM in the Netherlands, BaFin in Germany, the Bank of Canada's payment service provider registry and FINTRAC's penalties in Canada), as the country's file says: the Sanctions and offshore agent covers sanctions lists, not regulators. Where two copies of register data disagree (on capital, the last accounts year, or headcount), report both under Facts and take capital history only from a register record.
+For each group company that a financial regulator licenses (an e-money, payment, or investment firm, or a bank), also check that regulator's published sanctions and enforcement (the CSSF in Luxembourg, Banca d'Italia and CONSOB in Italy, the FCA in the UK, DNB and the AFM in the Netherlands, BaFin in Germany, the Bank of Canada's payment service provider registry and FINTRAC's penalties in Canada), as the country's file says: the Sanctions and offshore agent covers sanctions lists, not regulators. Leave a regulator's media releases about the group (fines, infringement notices) to the Financials agent unless the country's file names them. Where two copies of register data disagree (on capital, the last accounts year, or headcount), report both under Facts and take capital history only from a register record.
 
 Report as red flags, established by the register: an insolvency, liquidation, or winding-up proceeding, a status other than active (struck off, dissolved, in liquidation), and a negative equity figure in the latest filed accounts, each only for a company that a register, GLEIF, or the accounts show belongs to the group. A company linked to the group only by press, such as an acquisition that may have been an asset purchase, goes under Facts with what links it.
