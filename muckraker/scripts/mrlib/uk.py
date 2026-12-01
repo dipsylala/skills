@@ -106,6 +106,10 @@ def accounts_due(made_up, company_type, incorporated=None, first_made_up=None, r
     return due, rule
 
 
+ACCOUNTS_MAJOR_DAYS = 30  # late accounts up to this many days late are minor ...
+ACCOUNTS_GRACE_DAYS = 7  # ... unless more than this many days late in two of the last three years
+
+
 def late_filing(item, company_type, incorporated=None, first_made_up=None, ref_date_changes=()):
     """A flag record if a filing went in after its statutory deadline, else None.
     The accounts deadline uses the incorporation date, the first accounts' period
@@ -271,6 +275,13 @@ def ch_report(number, ch, max_filings=200, today=None, list_filings=25):
     ref_date_changes = [_date(f.get("date")) for f in filings if f.get("type") == "AA01" and f.get("date")]
     made_ups = [_date((f.get("description_values") or {}).get("made_up_date")) for f in filings if f.get("type") == "AA"]
     first_made_up = min((d for d in made_ups if d), default=None)
+    # accounts a few days late are noise unless they repeat: more than a week late in two of the last three years
+    week_late = []
+    for f in filings:
+        if f.get("type") == "AA":
+            lf = late_filing(f, p.get("type"), _date(p.get("date_of_creation")), first_made_up, ref_date_changes)
+            if lf and lf["days_late"] > ACCOUNTS_GRACE_DAYS and (today - _date(lf["filed"])).days <= 3 * 365:
+                week_late.append(lf["made_up_date"])
     for i, f in enumerate(filings):
         quote = website_quote(f)
         if i < list_filings:  # every filing is checked for flags; only the latest are listed
@@ -281,6 +292,11 @@ def ch_report(number, ch, max_filings=200, today=None, list_filings=25):
         if late and late["form"] in ("CH01", "CH02") and late.get("event_date") in appointed:
             late = None  # a details change dated on an appointment day is a correction, not a late change
         if late and late["flag"] == "late accounts":
+            if late["days_late"] <= ACCOUNTS_MAJOR_DAYS and len(week_late) < 2:
+                late["severity"] = "minor"
+                late["materiality"] = (f"{late['days_late']} days late: major only when more than "
+                                       f"{ACCOUNTS_MAJOR_DAYS} days late, or more than {ACCOUNTS_GRACE_DAYS} days late "
+                                       "in two of the last three years")
             due = _date(late["due"])
             near = [d for d in ref_date_changes if due - dt.timedelta(days=550) <= d <= due]
             hints = []
@@ -295,7 +311,7 @@ def ch_report(number, ch, max_filings=200, today=None, list_filings=25):
         page_url = f"{web}/filing-history?page={i // 25 + 1}"  # the website lists 25 filings a page
         if late:
             counts[late["severity"]] += 1
-            if late["severity"] == "minor" and (today - _date(late["filed"])).days <= 730:
+            if late["severity"] == "minor" and late["flag"] != "late accounts" and (today - _date(late["filed"])).days <= 730:
                 counts["minor_last_24_months"] += 1
             yield {"type": "ch_flag", **late, "quote": quote, "url": page_url}
         if f.get("type") == "OSIN01" and p.get("type") == "oversea-company" and p.get("date_of_creation") and f.get("date"):

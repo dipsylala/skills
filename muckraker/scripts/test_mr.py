@@ -20,7 +20,7 @@ import zlib
 sys.path.insert(0, str(pathlib.Path(__file__).parent))
 import mr  # noqa: E402
 from mrlib import common, documents, gleif, registers, screening, sec, uk, us, verify, web  # noqa: E402
-from mrlib.registers import br, ca, chz, dk, es, fi, fr, ie, il, lu, no, sg, vat  # noqa: E402
+from mrlib.registers import br, ca, chz, dk, es, fi, fr, hk, ie, il, lu, no, sg, vat  # noqa: E402
 
 FIXTURES = pathlib.Path(__file__).parent / "fixtures"
 
@@ -3092,6 +3092,123 @@ class RunFixesWealthsimple(unittest.TestCase):
         self.assertIsNone(uk.solvent_wind_down("GAZ2", []))
         self.assertIn("voluntary", uk.solvent_wind_down("GAZ2(A)", []))
         self.assertIsNone(uk.solvent_wind_down("GAZ1", []))  # a compulsory strike-off notice stays major
+
+
+class HongKongTest(unittest.TestCase):
+    LOCAL = [{"Brn": "63303940", "Chinese_Company_Name": "客路旅遊科技有限公司",
+              "English_Company_Name": "Klook Travel Technology Limited",
+              "Address_of_Registered_Office": "22/F, KINWICK CENTRE,, 32 HOLLYWOOD ROAD,, CENTRAL, HONG KONG",
+              "Company_Type": "Private company limited by shares", "Date_of_Incorporation": "02-05-2014",
+              "Re-domiciliation_Date": None}]
+    FOREIGN = [{"Brn": "76050413", "Corporate_Name": "Hutchison Whampoa International (03/33) Limited",
+                "Approved_name_for_carrying_on_business_in_H.K._Corporate": None, "Other_Corporate_Name_s": None,
+                "Principal_Place_of_Business_in_H.K.": "48/F CHEUNG KONG CTR, 2 QUEEN'S RD CENTRAL, HONG KONG",
+                "Place_of_Incorporation": "CAYMAN ISLANDS", "Company_Type": "Registered non-Hong Kong company",
+                "Date_of_Registration": "21-12-2023"}]
+    NO_MATCH = '<!DOCTYPE html><html><head><meta name="description" content="Maintenance Page For CR Portal"></head></html>'
+    SVF = {"header": {"success": True}, "result": {"datasize": 2, "records": [
+        {"name": "Klook Pay Limited", "local_address": "Central", "licence_no": "SVF0099", "effective_date": "2026-01-02"},
+        {"name": "Travel Wallet Limited", "local_address": "Kowloon", "licence_no": "SVF0098", "effective_date": "2020-01-02"}]}}
+    MSO = ("﻿Name of Licensee (English),Name of Licensee (Chinese),Branch Name (English),Branch Name (Chinese),"
+           "Address (English only),Address Type (English),Address Type (Chinese),As at (Date)\n"
+           "KLOOK FX LIMITED,,KLOOK,,\"1 QUEEN'S RD, CENTRAL\",Specified Premises,指明處所,30/11/2026\n"
+           "KLOOK FX LIMITED,,KLOOK,,\"2 NATHAN RD, KOWLOON\",Specified Premises,指明處所,30/11/2026\n"
+           "KLOOKUP EXCHANGE LIMITED,,X,,\"3 RD\",Specified Premises,指明處所,30/11/2026\n")
+
+    def run_hk(self, query, local=None, foreign=None, licences=True):
+        urls = []
+
+        def get(url):
+            urls.append(url)
+            if url == hk.HKMA_SVF:
+                return json.dumps(self.SVF)
+            if url == hk.MSO_CSV:
+                return self.MSO
+            rows = local if "/local/" in url else foreign
+            if not rows:  # the API answers no match with an HTML page and HTTP 400
+                raise common.FetchError(f"HTTP 400 for {url}")
+            return json.dumps(rows)
+        return list(hk.hk_report(query, fetcher=get, licences=licences)), urls
+
+    def test_brn_profile_and_licences_by_brand_word(self):
+        out, urls = self.run_hk("63303940", local=self.LOCAL)
+        p = out[0]
+        self.assertEqual((p["type"], p["name_zh"], p["incorporated"], p["status"]),
+                         ("hk_company", "客路旅遊科技有限公司", "2014-05-02", "live"))
+        self.assertNotIn("redomiciled", p)
+        self.assertIn("key3%5D=63303940", urls[0])
+        self.assertEqual([r["licence_no"] for r in out if r["type"] == "hk_svf_licence"], ["SVF0099"])
+        # one record per licensee, not per branch; "KLOOKUP" does not share the word "klook"
+        self.assertEqual([r["name"] for r in out if r["type"] == "hk_mso_licence"], ["KLOOK FX LIMITED"])
+        self.assertEqual(out[-1]["licences"], 2)
+
+    def test_foreign_company_when_not_local(self):
+        out, urls = self.run_hk("76050413", foreign=self.FOREIGN, licences=False)
+        self.assertEqual((out[0]["type"], out[0]["place_of_incorporation"], out[0]["registered"]),
+                         ("hk_foreign_company", "CAYMAN ISLANDS", "2023-12-21"))
+        self.assertEqual(len(urls), 2)
+
+    def test_brn_on_neither_register_is_flagged(self):
+        out, _ = self.run_hk("99999998")
+        self.assertEqual([(r["flag"], r["severity"]) for r in out if r["type"] == "hk_flag"],
+                         [("not on the live register", "major")])
+
+    def test_html_no_match_page_is_empty(self):
+        self.assertEqual(hk.cr_rows(lambda u: self.NO_MATCH, "x"), [])
+
+        def down(url):
+            raise common.FetchError("HTTP 503 for x")
+        with self.assertRaises(common.FetchError):
+            hk.cr_rows(down, "x")
+
+    def test_name_candidates_and_old_cr_number(self):
+        two = self.LOCAL + [{**self.LOCAL[0], "Brn": "74733687", "English_Company_Name": "KLOOKUP LIMITED",
+                             "Chinese_Company_Name": "NULL"}]
+        out, urls = self.run_hk("KLOOK", local=two)
+        self.assertEqual([r["brn"] for r in out if r["type"] == "hk_candidate"], ["63303940", "74733687"])
+        self.assertIsNone(out[1]["name_zh"])
+        self.assertIn("begins_with", urls[0])
+        out, urls = self.run_hk("2092911")
+        self.assertEqual((out[0]["type"], urls), ("hk_note", []))
+
+    def test_brand_word(self):
+        self.assertEqual(hk.brand_word("Klook Travel Technology Limited"), "klook")
+
+
+class LateAccountsMaterialityTest(unittest.TestCase):
+    def report(self, filings, today=dt.date(2026, 11, 30)):
+        api = {"/company/12058758": {"company_name": "K LTD", "type": "ltd", "date_of_creation": "2019-06-19",
+                                     "accounts": {}, "confirmation_statement": {}},
+               "/company/12058758/filing-history": {"total_count": len(filings), "items": filings}}
+
+        def fake(url, accept=None):
+            path = url[len(uk.CH_API):].split("?")[0]
+            if path in api:
+                return json.dumps(api[path])
+            raise common.FetchError(f"HTTP 404 for {url}")
+        return {r["made_up_date"]: r for r in uk.ch_report("12058758", uk.CompaniesHouse(None, fetcher=fake), today=today)
+                if r.get("flag") == "late accounts"}
+
+    @staticmethod
+    def aa(filed, made_up):
+        return {"type": "AA", "date": filed, "transaction_id": filed, "description_values": {"made_up_date": made_up}}
+
+    def test_a_few_days_late_once_is_minor(self):
+        flags = self.report([self.aa("2025-10-01", "2024-12-31"), self.aa("2024-10-09", "2023-12-31"),
+                             self.aa("2023-09-20", "2022-12-31"), self.aa("2022-09-20", "2021-12-31"),
+                             self.aa("2021-09-20", "2020-12-31"), self.aa("2020-09-20", "2019-12-31")])
+        self.assertEqual({k: v["severity"] for k, v in flags.items()}, {"2024-12-31": "minor", "2023-12-31": "minor"})
+        self.assertIn("9 days late", flags["2023-12-31"]["materiality"])
+
+    def test_over_thirty_days_or_repeated_is_major(self):
+        flags = self.report([self.aa("2025-11-15", "2024-12-31"), self.aa("2023-09-20", "2022-12-31"),
+                             self.aa("2022-09-20", "2021-12-31"), self.aa("2021-09-20", "2020-12-31"),
+                             self.aa("2020-09-20", "2019-12-31")])
+        self.assertEqual(flags["2024-12-31"]["severity"], "major")  # 46 days
+        flags = self.report([self.aa("2025-10-12", "2024-12-31"), self.aa("2024-10-10", "2023-12-31"),
+                             self.aa("2022-09-20", "2021-12-31"), self.aa("2021-09-20", "2020-12-31"),
+                             self.aa("2020-09-20", "2019-12-31")])
+        self.assertEqual({k: v["severity"] for k, v in flags.items()}, {"2024-12-31": "major", "2023-12-31": "major"})
 
 
 if __name__ == "__main__":
