@@ -455,6 +455,10 @@ def _pdf_page_fonts(objects, page_dict, cache):
             data = objects.get(int(tu.group(1)), (b"", None))[1] if tu else None
             two_byte = re.search(rb"/Subtype\s*/Type0\b", font) is not None
             cache[num] = _pdf_cmap(data) if data else (2 if two_byte else 1, None)
+            if not two_byte:
+                # a simple font's codes are one byte, whatever code space its ToUnicode map declares (Word's
+                # TrueType exports declare <0000> <FFFF>; reading them two bytes at a time loses most of the text)
+                cache[num] = (1, cache[num][1])
         out[name] = cache[num]
     return out
 
@@ -464,6 +468,8 @@ def _pdf_decode(raw, font):
     if cmap is None:
         return raw.decode("latin-1") if width == 1 else raw[1::2].decode("latin-1")
     codes = [int.from_bytes(raw[i:i + width], "big") for i in range(0, len(raw), width)]
+    if width == 1:  # a subset font's map can leave out codes it draws (digits in a bold font): use WinAnsi for those
+        return "".join(cmap[c] if c in cmap else bytes([c]).decode("cp1252", errors="ignore") for c in codes)
     return "".join(cmap.get(c, "") for c in codes)
 
 
