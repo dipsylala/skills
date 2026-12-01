@@ -18,6 +18,10 @@ _JSF_RE = re.compile(r"(?:javax|jakarta)\.faces", re.I)
 # bot checks answer with HTTP 200 and their own page; the quote is never on it
 _BOT_CHECK_RE = re.compile(r"<title>\s*(just a moment|attention required|radware block page|access denied|"
                            r"request blocked|are you a robot|human verification)", re.I)
+# an inline script that loads the page's data after it opens (the Texas Comptroller's account status page fetches
+# its record from an apiUrl): the record is not in the fetched HTML, however much menu text surrounds it
+_INLINE_FETCH_RE = re.compile(r"(?is)<script\b(?![^>]*\bsrc=)[^>]*>(?:(?!</script).)*?"
+                              r"(?:\bfetch\s*\(|XMLHttpRequest|\$\.(?:ajax|getJSON)\s*\(|\baxios\.)")
 _QUOTED_RE = re.compile(r"[\"“](.+?)[\"”]|`([^`]+)`")
 
 
@@ -98,8 +102,9 @@ def verify_reports(paths, user_agent, fetcher=None):
                 elif _BOT_CHECK_RE.search(body[:5000]):
                     pages[url] = ("error", "the site answered with a bot check, not the page (do not retry it another "
                                            "way; check the quote in a browser)")
-                elif _JSF_RE.search(body) or "<script" in body.lower() and len(common.text_of(re.sub(
-                        r"(?is)<(script|style|noscript|template)\b.*?</\1\s*>", "", body))) < JS_SHELL_CHARS:
+                elif _JSF_RE.search(body) or _INLINE_FETCH_RE.search(body) or (
+                        "<script" in body.lower() and len(common.text_of(re.sub(
+                        r"(?is)<(script|style|noscript|template)\b.*?</\1\s*>", "", body))) < JS_SHELL_CHARS):
                     pages[url] = ("js", no.searchable_text(body).lower())  # an app shell: the data loads later
                 else:
                     pages[url] = ("ok", no.searchable_text(body).lower())

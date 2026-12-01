@@ -447,7 +447,10 @@ def pdf_content_text(content, fonts=None):
             out.append(" ")  # a wide kerning gap inside TJ is a space
         elif tok in (b"T*", b"'", b'"', b"ET"):
             out.append("\n")
-    return re.sub(r"[ \t]+", " ", re.sub(r"\n\s*\n+", "\n", "".join(out))).strip()
+    # some exporters draw each glyph in its own text block, one character per line: re-join runs of three or
+    # more single-character lines (a space glyph keeps its place) before blank lines are dropped
+    text = re.sub(r"(?m)^(?:[^\n]\n){2,}[^\n]$", lambda m: m.group(0).replace("\n", ""), "".join(out))
+    return re.sub(r"[ \t]+", " ", re.sub(r"\n\s*\n+", "\n", text)).strip()
 
 
 def pdf_text(pdf):

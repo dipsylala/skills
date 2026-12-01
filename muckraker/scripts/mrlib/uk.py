@@ -690,6 +690,7 @@ def ch_officers(number, ch, max_appointments=100, max_checks=30):
             continue
         data = ch.get(f"{link}?items_per_page={max_appointments}") or {}
         items, insolvent, checked, unchecked = data.get("items") or [], [], 0, 0
+        events = set()
         for a in items:
             to = a.get("appointed_to") or {}
             other, status = to.get("company_number"), to.get("company_status")
@@ -704,6 +705,8 @@ def ch_officers(number, ch, max_appointments=100, max_checks=30):
             cases = insolvency_cases(ch, other)  # a members' (solvent) liquidation is not an insolvency
             if cases:
                 insolvent.append(other)
+                # one group's collapse: companies the officer joined on the same day count as one event
+                events.add(a.get("appointed_on") or other)
                 yield {"type": "ch_officer_insolvent_company", "officer": o.get("name"), "company_number": other,
                        "company_name": to.get("company_name"), "status": status, "cases": cases,
                        "role": a.get("officer_role"), "appointed_on": a.get("appointed_on"),
@@ -715,11 +718,15 @@ def ch_officers(number, ch, max_appointments=100, max_checks=30):
                "url": f"{CH_WEB}{link}"}
         if insolvent:
             flagged += 1
-            many = len(insolvent) >= 2
-            yield {"type": "ch_flag", "flag": "director of insolvent companies" if many else "director of an insolvent company",
+            many = len(events) >= 2
+            yield {"type": "ch_flag", "flag": "director of insolvent companies" if len(insolvent) >= 2
+                   else "director of an insolvent company",
                    "severity": "major" if many else "minor", "officer": o.get("name"), "companies": insolvent,
-                   "rule": "a director of two or more companies that went insolvent is the 'phoenix' pattern; one is "
-                           "common among founders, so check whether they served in the run-up",
+                   "insolvency_events": len(events),
+                   "rule": "a director of companies that went insolvent in two or more separate events is the "
+                           "'phoenix' pattern; companies the director joined on the same day count as one event "
+                           "(one group's collapse), and one event is common among founders, so check whether they "
+                           "served in the run-up",
                    "url": f"{CH_WEB}{link}"}
         dob = o.get("date_of_birth") or {}
         q = urllib.parse.quote(o.get("name") or "")

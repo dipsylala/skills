@@ -117,6 +117,21 @@ Without --fy-end, the year end comes from digitally filed accounts, or the deadl
   chz_unavailable     a part that could not be read: the profile, the search or the siblings
   chz_flag            deleted from the UID or commercial register, a liquidation date, or "in Liquidation" in the
                       name (major); a provisional entry or an ended VAT registration (review)""",
+    "au": """records (ASIC's weekly company dataset and registers on data.gov.au; ABN Lookup):
+  au_company          ACN, name, type, class and sub-class codes, ASIC status (code and meaning), registration
+                      and deregistration dates, ABN, previous state of registration, the ASIC Connect link
+  au_former_name      a former company name, with the date the current name started
+  au_abn              ABN Lookup: entity name, ABN status, entity type, GST, main business location, ACN
+  au_business_name    a business name the ABN holds, with its start date
+  au_abn_history      a former entity name on the ABN, with its dates
+  au_banned_org       an entry on ASIC's banned and disqualified organisations register
+  au_afs_licence      an AFS licence held, with its start date
+  au_credit_licence   a credit licence held: status, dates, status history
+  au_unavailable      a part that could not be read: the dataset, ABN Lookup or a register
+  au_flag             an ASIC status other than registered, or a banned organisation (major); ABN cancelled,
+                      or the entity renamed in the last 24 months (minor); a credit licence not approved
+                      (review); an ABN that does not end in the ACN (info)
+No officers, documents or accounts: ASIC Connect's document list is free in a browser tool; the rest is paid.""",
     "ca": """records (Corporations Canada: the legacy JSON API and the profile page on ised-isde.canada.ca; a name
 search reads the daily open-data CSVs):
   ca_profile          number (and number_formatted, GLEIF's hyphenated form), current and former names with

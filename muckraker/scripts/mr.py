@@ -24,9 +24,9 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import mrlib  # noqa: E402
 from mrlib import common, documents, gleif, registers, screening, sec, uk, us, verify, web  # noqa: E402
-from mrlib.registers import br, ca, chz, dk, es, fi, fr, hk, ie, il, lu, no, sg, vat  # noqa: E402
+from mrlib.registers import au, br, ca, chz, dk, es, fi, fr, hk, ie, il, lu, no, sg, vat  # noqa: E402
 
-MRLIB_VERSION = "4"  # bump with mrlib.VERSION whenever the two change together
+MRLIB_VERSION = "5"  # bump with mrlib.VERSION whenever the two change together
 
 
 def check_mrlib():
@@ -159,6 +159,13 @@ def main(argv=None):
                                   "former names), with not-live and accounts-due flags")
     s.add_argument("uen_or_name", help="a UEN such as 201928362E, or the exact registered name")
     s.add_argument("--siblings", action="store_true", help="also list every entity registered at the same postal code")
+
+    s = sub.add_parser("au", help="Australia: ASIC company dataset (status, type, dates, former names), ABN Lookup "
+                                  "(ABN status, GST, business names, former entity names), banned and licensee "
+                                  "registers, with status, renamed and moved-ABN flags")
+    s.add_argument("acn_abn_or_name", help="a 9-digit ACN (GLEIF's registered_as), an 11-digit ABN, or a name to "
+                                           "list candidates")
+    s.add_argument("--no-licences", action="store_true", help="skip the banned, AFS and credit licensee registers")
 
     s = sub.add_parser("hk", help="Hong Kong: Companies Registry open data profile (live companies only), and HKMA "
                                   "SVF and Customs MSO licences, with a not-on-the-live-register flag")
@@ -334,6 +341,9 @@ def main(argv=None):
                 common.emit(r)
         elif a.cmd == "sg":
             for r in sg.sg_report(a.uen_or_name, a.siblings):
+                common.emit(r)
+        elif a.cmd == "au":
+            for r in au.au_report(a.acn_abn_or_name, licences=not a.no_licences):
                 common.emit(r)
         elif a.cmd == "hk":
             for r in hk.hk_report(a.brn_or_name, licences=not a.no_licences):

@@ -4,4 +4,4 @@ VERSION must match mr.py's MRLIB_VERSION: an install that copied a new mr.py bes
 reverse) stops with an error instead of running a mix of the two.
 """
 
-VERSION = "4"
+VERSION = "5"
