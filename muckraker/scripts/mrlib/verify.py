@@ -4,6 +4,7 @@ import http.client
 import os
 import re
 import urllib.parse
+import urllib.robotparser
 from . import common, documents
 from .registers import no
 
@@ -114,18 +115,47 @@ def quote_warnings(page, quote, matched):
     return warnings
 
 
+# the names a site's robots.txt may use for this check: the skill runs as a Claude agent (Claude-User), and the
+# script sends "muckraker"; a path either one is barred from is checked in a browser instead
+ROBOTS_AGENTS = ("Claude-User", "muckraker")
+
+
+def robots_bar(url, fetcher, cache):
+    """The agent name robots.txt bars `url` for, or None. A robots.txt that cannot be read bars nothing:
+    the page fetch then reports the site's refusal itself."""
+    parts = urllib.parse.urlsplit(url)
+    root = f"{parts.scheme}://{parts.netloc}"
+    if root not in cache:
+        rules = urllib.robotparser.RobotFileParser()
+        try:
+            body = fetcher(root + "/robots.txt")
+            text = body if isinstance(body, str) else common.decode_body(body)
+            rules.parse(text.splitlines())
+        except (common.FetchError, OSError, http.client.HTTPException, ValueError):
+            rules = None
+        cache[root] = rules
+    rules = cache[root]
+    if rules is None:
+        return None
+    return next((agent for agent in ROBOTS_AGENTS if not rules.can_fetch(agent, url)), None)
+
+
 def verify_reports(paths, user_agent, fetcher=None):
     """Check every red flag's quote against its cited pages. Each page is fetched
     once; a flag passes when its quote is found on any URL it cites."""
     fetcher = fetcher or (lambda u: common.fetch_bytes(u, user_agent))
-    pages = {}
+    pages, robots = {}, {}
     totals = {"confirmed": 0, "not_found": 0, "js_page": 0, "unreachable": 0, "too_large": 0, "no_text_layer": 0,
-              "no_quote": 0, "no_url": 0}
+              "robots_barred": 0, "no_quote": 0, "no_url": 0}
 
     def page_text(url):
         if url not in pages:
             try:
                 if url.startswith(("http://", "https://")):
+                    barred_for = robots_bar(url, fetcher, robots)
+                    if barred_for:
+                        pages[url] = ("robots", barred_for)
+                        return pages[url]
                     body = fetcher(url)  # bytes from the default fetcher; tests may pass text
                 else:  # a local file the flag cites, inside the run folder
                     with open(url, "rb") as f:
@@ -168,9 +198,12 @@ def verify_reports(paths, user_agent, fetcher=None):
                 totals[record["result"]] += 1
                 yield record
                 continue
-            errors, pdfs, shells = [], [], []
+            errors, pdfs, shells, barred = [], [], [], []
             for url in sources:
                 status, text = page_text(url)
+                if status == "robots":
+                    barred.append(url)
+                    continue
                 if status == "js":
                     shells.append(url)
                 if status == "error":
@@ -192,7 +225,12 @@ def verify_reports(paths, user_agent, fetcher=None):
                     totals["confirmed"] += 1
                     break
             else:
-                if shells and len(shells) + len(pdfs) + len(errors) == len(sources):
+                if barred and len(barred) + len(errors) == len(sources):
+                    record.update(result="robots_barred", robots_barred=barred,
+                                  note="the site's robots.txt bars this path for automated clients, so it was not "
+                                       "fetched: open it in a browser tool and check the quote there")
+                    totals["robots_barred"] += 1
+                elif shells and len(shells) + len(pdfs) + len(errors) == len(sources):
                     record.update(result="js_page", js_pages=shells,
                                   note="the cited page is built by JavaScript, so its data is not in the fetched HTML; "
                                        "open it in a browser and check the quote there")

@@ -3652,5 +3652,55 @@ class NewZealandRunFixes(unittest.TestCase):
         self.assertEqual(second["result"], "no_url")  # a file outside the report's folder is never read
 
 
+def word_truetype_pdf():
+    """A Word-style export: a simple TrueType font (one-byte codes) whose ToUnicode map declares a two-byte code
+    space and leaves out a digit the page draws."""
+    cmap = (b"begincmap 1 begincodespacerange <0000> <FFFF> endcodespacerange "
+            b"3 beginbfchar <0041> <0041> <0042> <0042> <0031> <0031> endbfchar endcmap")
+    content = b"BT /TT0 1 Tf 9 0 0 9 40 700 Tm [(AB)-3 (17)]TJ ET"
+    objs = [b"<< /Type /Catalog /Pages 2 0 R >>",
+            b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            b"<< /Type /Page /Parent 2 0 R /Resources << /Font << /TT0 4 0 R >> >> /Contents 5 0 R >>",
+            b"<< /Type /Font /Subtype /TrueType /Encoding /WinAnsiEncoding /ToUnicode 6 0 R >>",
+            b"<< /Length %d >>\nstream\n" % len(content) + content + b"\nendstream",
+            b"<< /Length %d >>\nstream\n" % len(cmap) + cmap + b"\nendstream"]
+    return b"%PDF-1.7\n" + b"".join(b"%d 0 obj\n" % (i + 1) + o + b"\nendobj\n" for i, o in enumerate(objs))
+
+
+class IcelandRunFixes(unittest.TestCase):
+    def test_simple_font_reads_one_byte_codes_whatever_its_map_declares(self):
+        # read two bytes at a time, "AB" and "17" were one code each and came out empty (Controlant FS 2022-24)
+        self.assertEqual(documents.pdf_pages(word_truetype_pdf()), ["AB17"])
+
+    def report(self, d, url):
+        path = os.path.join(d, "press.md")
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(f'## Red flags\n1. **Convertible.** {url}\n   Quote: "the company is renegotiating its loan"\n')
+        return path
+
+    def test_verify_report_skips_a_path_robots_txt_bars_for_claude(self):
+        fetched = []
+
+        def get(url):
+            fetched.append(url)
+            if url.endswith("/robots.txt"):
+                return "User-agent: Claude-User\nDisallow: /\n\nUser-agent: *\nAllow: /\n"
+            return "<p>The company is renegotiating its loan with its largest lender.</p>"
+        with tempfile.TemporaryDirectory() as d:
+            out = list(verify.verify_reports([self.report(d, "https://news.example.test/g/1")], None, fetcher=get))
+        self.assertEqual(out[0]["result"], "robots_barred")
+        self.assertEqual(out[-1]["robots_barred"], 1)
+        self.assertEqual(fetched, ["https://news.example.test/robots.txt"])  # the article itself was never fetched
+
+    def test_verify_report_fetches_when_robots_txt_allows_or_is_missing(self):
+        def get(url):
+            if url.endswith("/robots.txt"):
+                raise common.FetchError(f"HTTP 404 for {url}")
+            return "<p>The company is renegotiating its loan with its largest lender.</p>"
+        with tempfile.TemporaryDirectory() as d:
+            out = list(verify.verify_reports([self.report(d, "https://news.example.test/g/1")], None, fetcher=get))
+        self.assertEqual(out[0]["result"], "confirmed")
+
+
 if __name__ == "__main__":
     unittest.main()

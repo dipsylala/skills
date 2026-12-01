@@ -366,6 +366,13 @@ def searchable_text(body):
 def quote_check(url, quote, user_agent, context_chars):
     try:
         if url.startswith(("http://", "https://")):
+            from .. import verify
+            barred_for = verify.robots_bar(url, lambda u: common.fetch_bytes(u, user_agent), {})
+            if barred_for:
+                common.emit({"type": "quote_check", "url": url, "quote": quote, "found": None, "robots_barred": barred_for,
+                             "note": "the site's robots.txt bars this path for automated clients, so it was not "
+                                     "fetched: open it in a browser tool and check the quote there"})
+                return
             raw = common.fetch_bytes(url, user_agent)
         else:  # a saved extract, such as mr.py lu --save, or a downloaded PDF
             with open(url, "rb") as f:

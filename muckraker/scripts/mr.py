@@ -26,7 +26,7 @@ import mrlib  # noqa: E402
 from mrlib import common, documents, gleif, registers, screening, sec, uk, us, verify, web  # noqa: E402
 from mrlib.registers import au, br, ca, chz, dk, es, fi, fr, hk, ie, il, ind, lu, mx, no, sg, vat  # noqa: E402
 
-MRLIB_VERSION = "9"  # bump with mrlib.VERSION whenever the two change together
+MRLIB_VERSION = "10"  # bump with mrlib.VERSION whenever the two change together
 
 
 def check_mrlib():
