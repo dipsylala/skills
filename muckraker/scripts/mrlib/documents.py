@@ -518,9 +518,50 @@ def pdf_content_text(content, fonts=None):
     return re.sub(r"[ \t]+", " ", re.sub(r"\n\s*\n+", "\n", text)).strip()
 
 
+_PDF_ENCRYPT_RE = re.compile(rb"/Encrypt\s*(?:(\d+)\s+\d+\s+R|(<<))")
+ENCRYPTED_NOTE = ("the PDF is encrypted, so its streams cannot be read here; ask the user for a copy without encryption "
+                  "(a PDF viewer's print to PDF makes one) or record it under Gaps")
+
+
+def pdf_encryption(pdf):
+    """An encrypted PDF's security handler, version and revision (any may be None), or None when it is not encrypted."""
+    m = _PDF_ENCRYPT_RE.search(pdf)
+    if not m:
+        return None
+    if m.group(1):
+        obj = re.search(rb"(?<!\d)" + m.group(1) + rb"\s+\d+\s+obj\b(.*?)\bendobj\b", pdf, re.S)
+        d = obj.group(1) if obj else b""
+    else:
+        d = pdf[m.start(2):m.start(2) + 2000]
+
+    def value(pattern):
+        v = re.search(pattern, d)
+        return v.group(1).decode("latin-1") if v else None
+    v, r = value(rb"/V\s+(\d+)"), value(rb"/R\s+(\d+)")
+    return {"handler": value(rb"/Filter\s*/(\w+)"), "version": int(v) if v else None, "revision": int(r) if r else None}
+
+
+def _page_ranges(nums):
+    """[1, 2, 3, 7] -> '1-3,7'"""
+    out, start = [], None
+    for i, n in enumerate(nums):
+        if start is None:
+            start = n
+        if i + 1 == len(nums) or nums[i + 1] != n + 1:
+            out.append(str(start) if start == n else f"{start}-{n}")
+            start = None
+    return ",".join(out)
+
+
+EMPTY_PAGE_NOTE = ("no text layer on this page (a scan, or text drawn as outlines): save it as an image with mr.py "
+                   "uk-pages and read that; if uk-pages cannot render it, record the page under Gaps")
+
+
 def pdf_pages(pdf):
     """The text layer of a PDF made by software (not a scan), one string per page in
-    reading order ("" for a page with no text)."""
+    reading order ("" for a page with no text). Raises ValueError for an encrypted PDF."""
+    if pdf_encryption(pdf):
+        raise ValueError(ENCRYPTED_NOTE)
     objects, cache, pages = _pdf_objects(pdf), {}, []
     for num in _pdf_page_order(objects):
         d = objects[num][0]
@@ -547,15 +588,30 @@ def pdf_plain_text(pdf):
 
 def pdf_text_records(pdf, source, pages=None):
     """One pdf_text record for the whole text layer or, with `pages` (a set of page
-    numbers as a PDF reader counts them), one pdf_page record per chosen page."""
+    numbers as a PDF reader counts them), one pdf_page record per chosen page. An
+    encrypted PDF gives one pdf_encrypted record."""
+    encryption = pdf_encryption(pdf)
+    if encryption:
+        yield {"type": "pdf_encrypted", "source": source, **encryption, "note": ENCRYPTED_NOTE}
+        return
     texts = pdf_pages(pdf)
+    empty = [n for n, t in enumerate(texts, 1) if not t]
     if not any(texts):
         yield {"type": "pdf_no_text", "source": source,
                "note": "no text layer (a scan); save its pages as images with mr.py uk-pages and read those"}
     elif pages:
         for n in sorted(p for p in pages if 1 <= p <= len(texts)):
-            yield {"type": "pdf_page", "source": source, "page": n, "of": len(texts), "text": texts[n - 1]}
+            record = {"type": "pdf_page", "source": source, "page": n, "of": len(texts), "text": texts[n - 1]}
+            if not texts[n - 1]:
+                record.update(no_text_layer=True, note=EMPTY_PAGE_NOTE)
+            yield record
     else:
         blocks = [t for t in texts if t]
-        yield {"type": "pdf_text", "source": source, "pages": len(texts), "blocks": len(blocks),
-               "text": "\n\n".join(blocks)}
+        record = {"type": "pdf_text", "source": source, "pages": len(texts), "blocks": len(blocks),
+                  "text": "\n\n".join(blocks)}
+        if empty:
+            record.update(pages_without_text=_page_ranges(empty),
+                          note="pages_without_text have no text layer (scans, or text drawn as outlines): save them as "
+                               "images with mr.py uk-pages --pages and read those; if uk-pages cannot render them, "
+                               "record the pages under Gaps")
+        yield record

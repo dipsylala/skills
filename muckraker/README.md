@@ -155,13 +155,14 @@ Each country below was tested by a full run on a VC-backed company registered th
 | Australia | Canva | `mr.py au` (ASIC's weekly company dataset and its banned and licensee registers through data.gov.au's API, and ABN Lookup: status, former names, business names, and the ABN's former entity names, which caught the 2025 re-registration of the Delaware parent). ASIC Connect's free document list (lodgement dates) and published notices in a browser tool. Not scripted: ASIC Connect (paid documents), published notices (a challenge), the ATO tax transparency data (robots.txt), AustLII (robots.txt), the Federal Court (captcha) |
 | Hong Kong | Klook | `mr.py hk` (the Companies Registry's open-data API: live local and non-Hong Kong companies by BRN or name, with HKMA stored-value and Customs money-service licences). The parent is a Cayman holding (BVI until 2025), whose registers are paid. Not scripted: e-Search officers and filings (terms, CAPTCHA, fees), the Official Receiver (fee), the e-Gazette (CAPTCHA), the SFC register (robots.txt), the Travel Industry Authority register (a browser form), the Insurance Authority (Cloudflare) |
 | India | Zepto | `mr.py ind` (IBBI insolvency announcements, as debtor or applicant, and SEBI enforcement orders, by name). The UDRHP filed with SEBI by `pdf-text --pages` for the group, officers, accounts and litigation. Not scripted: MCA (403), its copies Tofler and Falcon Ebiz (their terms forbid automated access), NCLT case search (403), eCourts (CAPTCHA), Indian Kanoon (Cloudflare, paid API), RBI and FoSCoS (unreachable) |
+| New Zealand | Halter | No script: the Companies Office register (profile, director and shareholder history, the document list) in a browser tool; its filed financial statements downloaded by the user and read with `pdf-text`; the insolvency register, Gazette, employment tribunal and Commerce Commission in a browser tool. Not scripted: the register and its documents, the Gazette search and the employment tribunal (robots.txt), the Companies Office and NZBN APIs (subscription key), bulk data (access agreement), PPSR (login), NZLII and the FMA (403) |
 | Italy | Satispay | No script: the Registro Imprese's free search is a session-bound browser form and its records are paid; `mr.py vat` (VIES) confirms the name and address and caught the parent's rename; free copies give accounts figures; `mr.py lu` for the Luxembourg e-money subsidiary |
 
 ### TODO: countries to test
 
 Run Muckraker on a VC-backed company registered in the country. Note which routes worked, which agents duplicated each other, and what a deterministic `mr.py` command could do from an open API, then fix what the run shows.
 
-- [ ] **New Zealand:** has a file from the Canva run's subsidiary (the Companies Office register, browser only), but has never been the main target.
+None left: every country with a file has been a run's main target. Add a country here before its first run.
 
 ## Limits
 
