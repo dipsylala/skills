@@ -162,7 +162,7 @@ Each country below was tested by a full run on a VC-backed company registered th
 
 Run Muckraker on a VC-backed company registered in the country. Note which routes worked, which agents duplicated each other, and what a deterministic `mr.py` command could do from an open API, then fix what the run shows.
 
-None left: every country with a file has been a run's main target. Add a country here before its first run.
+- [ ] **Iceland:** has a register file, but has never been the main target.
 
 ## Limits
 
