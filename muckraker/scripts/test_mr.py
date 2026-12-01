@@ -3702,5 +3702,46 @@ class IcelandRunFixes(unittest.TestCase):
         self.assertEqual(out[0]["result"], "confirmed")
 
 
+class PdfLayoutText(unittest.TestCase):
+    """pdf-text reads placed text by its place on the page (the Controlant financial statements)."""
+    # a simple font whose digits are 556 wide and punctuation 278, like Univers in the Controlant files
+    FONTS = {b"F1": (1, None, {**{c: 556.0 for c in range(48, 58)}, **{c: 278.0 for c in b"()., "},
+                               **{c: 500.0 for c in range(65, 123)}}, None)}
+
+    def text(self, content):
+        return documents.pdf_content_text(content, self.FONTS)
+
+    def test_words_drawn_as_separate_blocks_keep_their_spaces(self):
+        content = (b"BT /F1 8.76 Tf 1 0 0 1 79.584 661.3 Tm (In) Tj ET "
+                   b"BT 1 0 0 1 90.984 661.3 Tm (July) Tj ET BT 1 0 0 1 110.54 661.3 Tm (2023,) Tj ET")
+        self.assertEqual(self.text(content), "In July 2023,")
+
+    def test_figures_drawn_before_their_labels_follow_them(self):
+        content = (b"BT /F1 9 Tf 1 0 0 1 406 674 Tm (80.611.741) Tj ET "
+                   b"BT 1 0 0 1 470 674 Tm (184.890.281) Tj ET "
+                   b"BT 1 0 0 1 47 674 Tm (Sales) Tj ET BT 1 0 0 1 47 650 Tm (Costs) Tj ET")
+        self.assertEqual(self.text(content), "Sales 80.611.741 184.890.281\nCosts")
+
+    def test_right_aligned_negative_stays_one_figure(self):
+        # the figure, then a move back to draw "(" with padding and a lone space, all in one block
+        content = (b"BT /F1 1 Tf 9 0 0 9 406.44 564.24 Tm [(31.)2 (551.)2 (973\\))]TJ "
+                   b"-1.64 0 Td (\\(     )Tj ( )Tj ET")
+        self.assertEqual(self.text(content), "( 31.551.973)")
+
+    def test_a_drawn_space_survives_when_widths_overrun_the_next_block(self):
+        # estimated widths run past where the next block is placed; the space the block drew still counts
+        content = (b"BT /F1 10 Tf 1 0 0 1 72 700 Tm (no outstanding ) Tj ET "
+                   b"BT 1 0 0 1 130 700 Tm (\\(i\\) criminal) Tj ET")
+        self.assertEqual(self.text(content), "no outstanding (i) criminal")
+
+    def test_font_widths_come_from_the_font_dictionaries(self):
+        objects = {1: (b"<< /Subtype /TrueType /FirstChar 48 /Widths 2 0 R >>", None), 2: (b"[556 500]", None),
+                   3: (b"<< /Subtype /Type0 /DescendantFonts [4 0 R] >>", None),
+                   4: (b"<< /DW 1000 /W [3 [250 333] 10 12 500] >>", None)}
+        self.assertEqual(documents._pdf_font_widths(objects, objects[1][0]), ({48: 556.0, 49: 500.0}, None))
+        self.assertEqual(documents._pdf_font_widths(objects, objects[3][0]),
+                         ({3: 250.0, 4: 333.0, 10: 500.0, 11: 500.0, 12: 500.0}, 1000.0))
+
+
 if __name__ == "__main__":
     unittest.main()

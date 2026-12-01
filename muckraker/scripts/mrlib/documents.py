@@ -276,9 +276,11 @@ _PDF_TEXT_TOKEN_RE = re.compile(
     rb"\((?:\\.|[^\\)])*\)"            # literal string
     rb"|<[0-9A-Fa-f\s]*>"              # hex string
     rb"|\[|\]"
-    rb"|/([^\s/\[\]()<>]+)\s+" + _PDF_NUM + rb"\s+Tf\b"   # font selection
-    rb"|(" + _PDF_NUM + rb")\s+(" + _PDF_NUM + rb")\s+T[dD]\b"
-    rb"|(?:" + _PDF_NUM + rb"\s+){3}(" + _PDF_NUM + rb")\s+" + _PDF_NUM + rb"\s+(" + _PDF_NUM + rb")\s+Tm\b"
+    rb"|/(?P<font>[^\s/\[\]()<>]+)\s+(?P<size>" + _PDF_NUM + rb")\s+Tf\b"   # font selection
+    rb"|(?P<tdx>" + _PDF_NUM + rb")\s+(?P<tdy>" + _PDF_NUM + rb")\s+T[dD]\b"
+    rb"|(?P<ma>" + _PDF_NUM + rb")\s+" + _PDF_NUM + rb"\s+" + _PDF_NUM + rb"\s+(?P<md>" + _PDF_NUM + rb")\s+"
+    rb"(?P<me>" + _PDF_NUM + rb")\s+(?P<mf>" + _PDF_NUM + rb")\s+Tm\b"
+    rb"|(?P<tc>" + _PDF_NUM + rb")\s+Tc\b|(?P<tw>" + _PDF_NUM + rb")\s+Tw\b"
     rb"|" + _PDF_NUM +
     rb"|T\*|Tj|TJ|'|\"|ET\b|BT\b", re.S)
 _PDF_ESCAPES = {b"n": b"\n", b"r": b"\r", b"t": b"\t", b"b": b"\b", b"f": b"\f",
@@ -442,8 +444,67 @@ def _pdf_cmap(data):
     return width, out
 
 
+def _pdf_array_text(objects, d, key):
+    """The inside of the array at /key in a dictionary (inline, or the object a reference points at), with nested
+    arrays kept; None when there is none."""
+    m = re.search(rb"/" + key + rb"\s*(\[|(\d+)\s+\d+\s+R)", d)
+    if not m:
+        return None
+    if m.group(2):
+        body = objects.get(int(m.group(2)), (b"", None))[0].strip()
+        if not body.startswith(b"["):
+            return None
+        d, start = body, 0
+    else:
+        start = m.start(1)
+    depth = 0
+    for i in range(start, len(d)):
+        if d[i:i + 1] == b"[":
+            depth += 1
+        elif d[i:i + 1] == b"]":
+            depth -= 1
+            if not depth:
+                return d[start + 1:i]
+    return None
+
+
+def _pdf_font_widths(objects, font):
+    """Glyph code -> advance width in thousandths of the font size, and the width of codes not listed (None when
+    the font gives neither, so the caller estimates)."""
+    widths = {}
+    first, simple = re.search(rb"/FirstChar\s+(\d+)", font), _pdf_array_text(objects, font, b"Widths")
+    if first and simple is not None:
+        for i, w in enumerate(re.findall(_PDF_NUM, simple)):
+            widths[int(first.group(1)) + i] = float(w)
+        return widths, None
+    descendants = _pdf_array_text(objects, font, b"DescendantFonts")
+    ref = re.search(rb"(\d+)\s+\d+\s+R", descendants or b"")
+    if not ref:
+        return widths, None
+    cid = objects.get(int(ref.group(1)), (b"", None))[0]
+    dw = re.search(rb"/DW\s+(" + _PDF_NUM + rb")", cid)
+    tokens = re.findall(rb"\[|\]|" + _PDF_NUM, _pdf_array_text(objects, cid, b"W") or b"")
+    i = 0
+    while i + 1 < len(tokens):  # "c [w1 w2 ...]" or "c_first c_last w"
+        c = int(float(tokens[i]))
+        if tokens[i + 1] == b"[":
+            i += 2
+            while i < len(tokens) and tokens[i] != b"]":
+                widths[c] = float(tokens[i])
+                c, i = c + 1, i + 1
+            i += 1
+        elif i + 2 < len(tokens):
+            last, w = int(float(tokens[i + 1])), float(tokens[i + 2])
+            for code in range(c, min(last, c + 65535) + 1):
+                widths[code] = w
+            i += 3
+        else:
+            break
+    return widths, float(dw.group(1)) if dw else 1000.0
+
+
 def _pdf_page_fonts(objects, page_dict, cache):
-    """Font resource name -> (code width, ToUnicode map or None) for one page."""
+    """Font resource name -> (code width, ToUnicode map or None, glyph widths, default glyph width) for one page."""
     resources = _pdf_resolve(objects, _pdf_dict_entry(page_dict, b"Resources"))
     fonts = _pdf_resolve(objects, _pdf_dict_entry(resources, b"Font"))
     out = {}
@@ -459,12 +520,13 @@ def _pdf_page_fonts(objects, page_dict, cache):
                 # a simple font's codes are one byte, whatever code space its ToUnicode map declares (Word's
                 # TrueType exports declare <0000> <FFFF>; reading them two bytes at a time loses most of the text)
                 cache[num] = (1, cache[num][1])
+            cache[num] = cache[num] + _pdf_font_widths(objects, font)
         out[name] = cache[num]
     return out
 
 
 def _pdf_decode(raw, font):
-    width, cmap = font or (1, None)
+    width, cmap = (font or (1, None))[:2]
     if cmap is None:
         return raw.decode("latin-1") if width == 1 else raw[1::2].decode("latin-1")
     codes = [int.from_bytes(raw[i:i + width], "big") for i in range(0, len(raw), width)]
@@ -473,10 +535,58 @@ def _pdf_decode(raw, font):
     return "".join(cmap.get(c, "") for c in codes)
 
 
+def _pdf_advance(raw, font, size, char_space, word_space):
+    """How far drawing `raw` moves along the line, in text space before the matrix's scale."""
+    font = tuple(font or (1, None))
+    width = font[0]
+    widths, default = (font[2], font[3]) if len(font) >= 4 else ({}, None)
+    total = 0.0
+    for i in range(0, len(raw), width):
+        code = int.from_bytes(raw[i:i + width], "big")
+        w = widths.get(code, default if default is not None else (0.0 if widths else 500.0))
+        total += w / 1000 * size + char_space + (word_space if width == 1 and code == 32 else 0)
+    return total
+
+
+def _pdf_layout_text(pieces):
+    """Text from runs placed on the page (x, y, estimated end x, text, font size): grouped into lines by height,
+    each line read left to right. Between runs, a space where the gap is wider than a fraction of the font size,
+    since exporters that draw each word as its own block draw no space glyphs. A run's own text keeps the order
+    and spaces it was drawn with: its end is only an estimate from the font's widths, which drifts by a point or
+    so over a long line, while its start is exact."""
+    lines = []
+    # a run that is only spaces (padding drawn to right-align a figure) says nothing the gaps do not
+    for piece in sorted((p for p in pieces if p[3].strip()), key=lambda p: -p[1]):
+        x, y, end, text, size = piece
+        if lines and abs(lines[-1][0] - y) <= 0.4 * size:
+            lines[-1][1].append(piece)
+        else:
+            lines.append((y, [piece]))
+    out = []
+    for _, line in lines:
+        line.sort(key=lambda p: p[0])
+        text, prev_end = "", None
+        for x, _, end, piece, size in line:
+            if prev_end is not None and x - prev_end > 0.15 * size and not text.endswith(" ") \
+                    and not piece.startswith(" "):
+                text += " "
+            text, prev_end = text + piece, end
+        out.append(text)
+    return "\n".join(out)
+
+
 def pdf_content_text(content, fonts=None):
     """Text shown by a page content stream: strings drawn with Tj, TJ, ' and ",
-    decoded through each font's ToUnicode map, with line breaks where the text moves down."""
+    decoded through each font's ToUnicode map, with line breaks where the text moves down.
+    When every block places its text (Tm or Td), the text is read by its place on the page instead of the order
+    it is drawn: statement pages often draw a table's figures before its row labels."""
     fonts, out, in_array, font = fonts or {}, [], False, None
+    # runs of text drawn from one known place (x, y, end x, text, font size on the page): each Tm or Td starts one;
+    # `placed` is False once text is drawn with no known place
+    pieces, placed, run = [], True, None
+    size, char_space, word_space = 1.0, 0.0, 0.0
+    px = py = lx = ly = None
+    ma = md = 1.0
     # where the text sits, known once a text block sets its matrix (Tm): a block that continues the last one's
     # line (a word split across blocks, as in large offer documents) joins it instead of breaking the word
     y = scale = last_y = None
@@ -484,40 +594,84 @@ def pdf_content_text(content, fonts=None):
     # a marked-content property list (/Span <</Lang (en-GB)>> BDC) holds strings that are not drawn
     content = re.sub(rb"<<[^<>]*>>\s*BDC\b", b" ", content)
 
-    def show(text):
-        nonlocal block_ended, last_y
+    def end_run():
+        nonlocal run
+        if run:
+            pieces.append((run[0], run[1], run[2], "".join(run[3]), run[4]))
+        run = None
+
+    def show(raw):
+        nonlocal block_ended, last_y, px, placed, run
+        text = _pdf_decode(raw, font)
         if block_ended and not (y is not None and last_y is not None and abs(y - last_y) < 1):
             out.append("\n")
         block_ended, last_y = False, y
         out.append(text)
+        if px is None:
+            placed = placed and not text.strip()
+            return
+        if run is None:
+            run = [px, py, px, [], abs(size * md) or 1.0]
+        run[3].append(text)
+        px += _pdf_advance(raw, font, size, char_space, word_space) * ma
+        run[2] = px
     for m in _PDF_TEXT_TOKEN_RE.finditer(content):
         tok = m.group(0)
-        if m.group(1) is not None:  # Tf
-            font = fonts.get(m.group(1))
-        elif m.group(2) is not None:  # Td / TD
-            if float(m.group(3)) != 0:  # a move along the line only places the next glyph; spaces are glyphs
+        if m.group("font") is not None:  # Tf
+            font, size = fonts.get(m.group("font")), float(m.group("size"))
+        elif m.group("tdx") is not None:  # Td / TD
+            if float(m.group("tdy")) != 0:  # a move along the line only places the next glyph; spaces are glyphs
                 out.append("\n")
                 if y is not None:
-                    y += float(m.group(3)) * scale
-        elif m.group(4) is not None:  # Tm
-            scale, y = float(m.group(4)), float(m.group(5))
+                    y += float(m.group("tdy")) * scale
+            end_run()
+            if lx is not None:
+                lx, ly = lx + float(m.group("tdx")) * ma, ly + float(m.group("tdy")) * md
+                px, py = lx, ly
+        elif m.group("ma") is not None:  # Tm
+            end_run()
+            scale, y = float(m.group("md")), float(m.group("mf"))
+            ma, md = float(m.group("ma")), float(m.group("md"))
+            px = lx = float(m.group("me"))
+            py = ly = float(m.group("mf"))
+        elif m.group("tc") is not None:
+            char_space = float(m.group("tc"))
+        elif m.group("tw") is not None:
+            word_space = float(m.group("tw"))
         elif tok == b"BT":
+            # a block that never sets its matrix draws at the page origin; read such blocks in drawing order
+            end_run()
             y = scale = None
+            px = py = lx = ly = None
         elif tok.startswith(b"("):
-            show(_pdf_decode(_pdf_literal(tok), font))
+            show(_pdf_literal(tok))
         elif tok.startswith(b"<"):
-            show(_pdf_decode(_pdf_hex(tok), font))
+            show(_pdf_hex(tok))
         elif tok == b"[":
             in_array = True
         elif tok == b"]":
             in_array = False
-        elif in_array and re.fullmatch(_PDF_NUM, tok) and float(tok) < -200:
-            out.append(" ")  # a wide kerning gap inside TJ is a space
+        elif in_array and re.fullmatch(_PDF_NUM, tok):
+            if float(tok) < -200:
+                out.append(" ")  # a wide kerning gap inside TJ is a space
+                if run:
+                    run[3].append(" ")
+            if px is not None:
+                px -= float(tok) / 1000 * size * ma
+                if run:
+                    run[2] = px
         elif tok == b"ET":
+            end_run()
             block_ended = True
         elif tok in (b"T*", b"'", b'"'):
+            end_run()
             out.append("\n")
             y = None
+            px = py = lx = ly = None  # the next line's place depends on the leading (TL), which is not tracked
+    end_run()
+    if placed and pieces:
+        text = _pdf_layout_text(pieces)
+        return re.sub(r"[ \t]+", " ", re.sub(r"\n\s*\n+", "\n", text)).strip()
     # some exporters draw each glyph in its own text block, one character per line: re-join runs of three or
     # more single-character lines (a space glyph keeps its place) before blank lines are dropped
     text = re.sub(r"(?m)^(?:[^\n]\n){2,}[^\n]$", lambda m: m.group(0).replace("\n", ""), "".join(out))
