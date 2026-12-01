@@ -101,13 +101,22 @@ Without --fy-end, the year end comes from digitally filed accounts, or the deadl
   hk_unavailable      a licence list that could not be read
   hk_flag             a BRN on neither the live local nor the non-Hong Kong register (major: confirm in e-Search,
                       since it may also be a business registration that is not a company)""",
-    "br": """records (Receita Federal CNPJ open data, via minhareceita.org):
+    "br": """records (Receita Federal CNPJ open data via minhareceita.org; Banco Central's olinda OData; CVM):
   br_company          legal and trade name, legal form, size, head office or branch, registration status with its
-                      date and reason, special situation, start date, capital, activity, city, month of the data
-  br_partner          a partner or administrator in the QSA: role, entry date, a foreign partner's country and
-                      legal representative in Brazil
-  br_flag             a status other than ATIVA, or a special situation (recuperacao judicial, falencia,
-                      liquidacao); both major""",
+                      date and reason, special situation, start date, capital in reais (capital_brl, not
+                      centavos), activity, city, month of the data; chain_level when reached with --chain
+  br_partner          a partner or administrator in the QSA: role, entry date, a corporate partner's head-office
+                      CNPJ (partner_cnpj), a foreign partner's country and legal representative in Brazil
+  br_foreign_parent   a foreign company holding a Brazilian CNPJ ("Empresa Domiciliada no Exterior"): its country
+                      and city
+  br_regulated        Banco Central's supervised-entity entry: entity type, authorisation status, trade name
+  br_sanction         a Banco Central sanction proceeding (PAS): dates, penalty, fine in reais, status
+  br_offer            a public offer registered with CVM (--offers): security, dates, amount, lead, trustee,
+                      use of proceeds
+  br_unavailable      a part that could not be read: Banco Central or CVM
+  br_flag             a status other than ATIVA, a special situation (recuperacao judicial, falencia,
+                      liquidacao), a Banco Central special regime or closure, or a Banco Central ban (major);
+                      an authorisation not in activity (review)""",
     "chz": """records (the federal UID register's public web service; officers, capital and notices are not in it):
   chz_profile         UID, name, legal name, official translations, legal form code, commercial register id,
                       address, canton, UID status, commercial register status and entry status, VAT status

@@ -17,4 +17,6 @@ Fold the findings in either way. Holding vehicles rarely have court cases of the
 
 ## Registers for group companies
 
+For a group in many countries, spend one `mr.py` lookup on each acquired company with a known register number, and list the acquisitions without one under Gaps.
+
 When reports name group companies registered outside the US and UK that GLEIF, a register, or the accounts confirm as current subsidiaries (not an acquisition named only in the press, which may have been an asset purchase) and the National registers agent was not sent, send it now for those companies, with its own report file, and fold its findings in; if you send none, list those companies under Gaps. When the country has an `mr.py` command ([national-register-commands.md](national-register-commands.md)), run it for the new company first (for Luxembourg, rerun `lu` with every group company's RCS number in one run) and give the agent the file; when a register agent is still to be sent, wait for the register agents already running to report before sending it, so one agent covers every company found in that country.
