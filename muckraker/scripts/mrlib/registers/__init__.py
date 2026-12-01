@@ -126,6 +126,14 @@ Without --fy-end, the year end comes from digitally filed accounts, or the deadl
   chz_unavailable     a part that could not be read: the profile, the search or the siblings
   chz_flag            deleted from the UID or commercial register, a liquidation date, or "in Liquidation" in the
                       name (major); a provisional entry or an ended VAT registration (review)""",
+    "mx": """records (the SAT's open CSVs, http only; the CNBV's Padrón de Entidades Supervisadas):
+  mx_sat_69b          an entry on the article 69-B list: status (Presunto, Definitivo, Desvirtuado, Sentencia
+                      Favorable), the notices and publication dates, and the date the list covers
+  mx_sat_69           an entry on an article 69 list (FIRMES, EXIGIBLES, NO LOCALIZADOS): first publication date
+  mx_cnbv_entity      a CNBV-supervised entity sharing a word with the name: CASFIM, legal and short name, sector,
+                      detail page
+  mx_unavailable      a list or the register that could not be read
+  mx_flag             69-B Presunto or Definitivo, or any article 69 list (major)""",
     "au": """records (ASIC's weekly company dataset and registers on data.gov.au; ABN Lookup):
   au_company          ACN, name, type, class and sub-class codes, ASIC status (code and meaning), registration
                       and deregistration dates, ABN, previous state of registration, the ASIC Connect link

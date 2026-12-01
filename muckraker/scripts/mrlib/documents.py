@@ -470,6 +470,14 @@ def pdf_text(pdf):
     return blocks
 
 
+def pdf_plain_text(pdf):
+    """A PDF's text layer as one string for quote searches, or "" when it has none (a scan) or cannot be read."""
+    try:
+        return "\n\n".join(pdf_text(pdf))
+    except (ValueError, IndexError, KeyError, zlib.error, struct.error):
+        return ""
+
+
 def pdf_text_records(pdf, source):
     blocks = pdf_text(pdf)
     if blocks:

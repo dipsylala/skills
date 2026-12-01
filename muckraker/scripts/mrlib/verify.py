@@ -2,7 +2,7 @@
 
 import os
 import re
-from . import common
+from . import common, documents
 from .registers import no
 
 
@@ -88,7 +88,7 @@ def quote_warnings(page, quote, matched):
 def verify_reports(paths, user_agent, fetcher=None):
     """Check every red flag's quote against its cited pages. Each page is fetched
     once; a flag passes when its quote is found on any URL it cites."""
-    fetcher = fetcher or (lambda u: common.fetch(u, user_agent))
+    fetcher = fetcher or (lambda u: common.fetch_bytes(u, user_agent))
     pages = {}
     totals = {"confirmed": 0, "not_found": 0, "js_page": 0, "unreachable": 0, "too_large": 0, "no_text_layer": 0,
               "no_quote": 0, "no_url": 0}
@@ -96,10 +96,16 @@ def verify_reports(paths, user_agent, fetcher=None):
     def page_text(url):
         if url not in pages:
             try:
-                body = fetcher(url)
-                if body.lstrip()[:5] == "%PDF-":  # a PDF has no searchable text here (often a scan)
-                    pages[url] = ("pdf", None)
-                elif _BOT_CHECK_RE.search(body[:5000]):
+                body = fetcher(url)  # bytes from the default fetcher; tests may pass text
+                if body.lstrip()[:5] in (b"%PDF-", "%PDF-"):
+                    # a PDF made by software has a text layer to search; a scan has none
+                    pdf = body if isinstance(body, bytes) else body.encode("latin-1", "replace")
+                    text = documents.pdf_plain_text(pdf)
+                    pages[url] = ("ok", no.searchable_text(text).lower()) if text.strip() else ("pdf", None)
+                    return pages[url]
+                if isinstance(body, bytes):
+                    body = common.decode_body(body)
+                if _BOT_CHECK_RE.search(body[:5000]):
                     pages[url] = ("error", "the site answered with a bot check, not the page (do not retry it another "
                                            "way; check the quote in a browser)")
                 elif _JSF_RE.search(body) or _INLINE_FETCH_RE.search(body) or (
