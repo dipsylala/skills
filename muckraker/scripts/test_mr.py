@@ -21,7 +21,7 @@ import zlib
 sys.path.insert(0, str(pathlib.Path(__file__).parent))
 import mr  # noqa: E402
 from mrlib import common, documents, gleif, registers, screening, sec, uk, us, verify, web  # noqa: E402
-from mrlib.registers import au, br, ca, chz, dk, es, fi, fr, hk, ie, il, lu, no, sg, vat  # noqa: E402
+from mrlib.registers import au, br, ca, chz, dk, es, fi, fr, hk, ie, il, lu, mx, no, sg, vat  # noqa: E402
 
 FIXTURES = pathlib.Path(__file__).parent / "fixtures"
 
@@ -164,13 +164,13 @@ class Search(unittest.TestCase):
 
 class QuoteCheck(unittest.TestCase):
     def run_check(self, page, quote):
-        original, out = common.fetch, []
-        common.fetch, emit = (lambda url, ua: page), common.emit
+        original, out = common.fetch_bytes, []
+        common.fetch_bytes, emit = (lambda url, ua: page.encode("utf-8")), common.emit
         common.emit = out.append
         try:
             no.quote_check("https://example.test/doc", quote, None, 20)
         finally:
-            common.fetch, common.emit = original, emit
+            common.fetch_bytes, common.emit = original, emit
         return out[0]["found"]
 
     def test_nport_quote_with_tags_matches(self):
@@ -3401,6 +3401,74 @@ class BrazilRunFixes(unittest.TestCase):
         self.assertEqual((offer["security"], offer["amount_brl"], offer["trustee"]),
                          ("Notas Comerciais", "100000000.00", "TRUSTEE S.A."))
         self.assertEqual(out[-1]["offers"], 1)
+
+class MexicoRunFixes(unittest.TestCase):
+    """Fixes from the Clip (Mexico) run. Companies and RFCs are made up."""
+
+    B69 = ('"Información actualizada al 31 de diciembre de 2025; los listados ...",,,\n'
+           'Listado completo de contribuyentes (Artículo 69-B del CFF),,,\n'
+           'No,RFC,Nombre del Contribuyente,Situación del contribuyente,Publicación DOF definitivos\n'
+           '1,ACM120101AB1,"ACME PAGOS, S.A. DE C.V.",Definitivo,25/06/2018\n'
+           '2,OTR120101AB2,"OTRA, S.A. DE C.V.",Desvirtuado,\n').encode("cp1252")
+    FIRMES = ("RFC,RAZON SOCIAL,TIPO PERSONA,SUPUESTO,FECHA DE PRIMERA PUBLICACION,ENTIDAD FEDERATIVA\n"
+              "ACM120101AB1,ACME PAGOS SA DE CV,M,FIRMES,01/01/2014,CIUDAD DE MEXICO\n").encode("cp1252")
+    EMPTY = b"RFC,RAZON SOCIAL,TIPO PERSONA,SUPUESTO,FECHA DE PRIMERA PUBLICACION,ENTIDAD FEDERATIVA\n"
+    PES = ('<table id="GridViewEntidad"><tr id="GridViewEntidad_DXDataRow0"><td>65-999</td>'
+           '<td>ACME AI, S.A. DE C.V., INSTITUCI&#211;N DE FONDOS DE PAGO ELECTR&#211;NICO</td><td>ACME</td>'
+           '<td>INSTITUCIONES DE FONDOS DE PAGO ELECTR&#211;NICO</td><td><a href="/DetalleEntidad?q=abc&amp;x=1">'
+           'DETALLE</a></td></tr><tr id="GridViewEntidad_DXDataRow1"><td>0695049</td><td>ACMEX SOFOM</td><td></td>'
+           '<td>SOFOM</td><td>DETALLE</td></tr></table>')
+
+    def bytes_get(self, url):
+        if url.endswith("69-B.csv"):
+            return self.B69
+        return self.FIRMES if url.endswith("Firmes.csv") else self.EMPTY
+
+    def test_sat_lists_by_rfc(self):
+        out = list(mx.mx_report("acm120101ab1", fetcher=lambda u: "", bytes_fetcher=self.bytes_get))
+        b = next(r for r in out if r["type"] == "mx_sat_69b")
+        self.assertEqual((b["status"], b["list_as_of"]), ("Definitivo", "31 de diciembre de 2025"))
+        self.assertEqual(next(r for r in out if r["type"] == "mx_sat_69")["list"], "FIRMES")
+        self.assertEqual([r["flag"] for r in out if r["type"] == "mx_flag"],
+                         ["SAT 69-B list: Definitivo", "SAT article 69 list: FIRMES"])
+        self.assertEqual(out[-1]["flags"], 2)
+        clean = list(mx.mx_report("OTR120101AB2", fetcher=lambda u: "", bytes_fetcher=self.bytes_get))
+        self.assertEqual([r["status"] for r in clean if r["type"] == "mx_sat_69b"], ["Desvirtuado"])
+        self.assertEqual(clean[-1]["flags"], 0)  # disproved: a fact, not a flag
+
+    def test_cnbv_register_by_name(self):
+        out = list(mx.mx_report("Acme", fetcher=lambda u: self.PES, bytes_fetcher=self.bytes_get))
+        entity = next(r for r in out if r["type"] == "mx_cnbv_entity")
+        self.assertEqual((entity["casfim"], entity["short_name"], entity["detail"]),
+                         ("65-999", "ACME", "https://pes.cnbv.gob.mx/DetalleEntidad?q=abc"))
+        self.assertIn("INSTITUCIÓN", entity["name"])
+        self.assertEqual(out[-1]["cnbv_entities"], 1)  # ACMEX shares no whole word
+        self.assertIsNone(out[-1]["rfc"])
+
+    def test_verify_report_searches_a_pdf_text_layer(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "financials.md")
+            with open(path, "w", encoding="utf-8") as f:
+                f.write('## Red flags\n- **Negative equity.** https://example.test/q3.pdf Quote: "SH0 1"\n')
+            out = list(verify.verify_reports([path], None, fetcher=lambda u: tiny_text_pdf()))
+        self.assertEqual(out[0]["result"], "confirmed")
+
+    def test_quote_check_reads_a_local_pdf(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "q3.pdf")
+            with open(path, "wb") as f:
+                f.write(tiny_text_pdf())
+            out, emit = [], common.emit
+            common.emit = out.append
+            try:
+                no.quote_check(path, "SH0 1", None, 10)
+                with open(path, "wb") as f:
+                    f.write(b"%PDF-1.4\n1 0 obj << /Type /Page >> endobj")
+                no.quote_check(path, "SH0 1", None, 10)
+            finally:
+                common.emit = emit
+        self.assertTrue(out[0]["found"])
+        self.assertTrue(out[1]["no_text_layer"])
 
 if __name__ == "__main__":
     unittest.main()

@@ -366,11 +366,20 @@ def searchable_text(body):
 def quote_check(url, quote, user_agent, context_chars):
     try:
         if url.startswith(("http://", "https://")):
-            body = common.fetch(url, user_agent)
-        else:  # a saved extract, such as mr.py lu --save
-            with open(url, encoding="utf-8", errors="replace") as f:
-                body = f.read()
-        page = searchable_text(body).lower()
+            raw = common.fetch_bytes(url, user_agent)
+        else:  # a saved extract, such as mr.py lu --save, or a downloaded PDF
+            with open(url, "rb") as f:
+                raw = f.read()
+        if raw.lstrip()[:5] == b"%PDF-":
+            from .. import documents
+            text = documents.pdf_plain_text(raw)
+            if not text.strip():
+                common.emit({"type": "quote_check", "url": url, "quote": quote, "found": None, "no_text_layer": True,
+                             "note": "the PDF has no text layer (often a scan): read it yourself"})
+                return
+            page = searchable_text(text).lower()
+        else:
+            page = searchable_text(common.decode_body(raw)).lower()
     except common.FetchError as e:
         common.emit({"type": "quote_check", "url": url, "quote": quote, "found": None, "unreachable": str(e),
               "note": "the page could not be fetched; check the quote in a browser"})
