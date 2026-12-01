@@ -311,7 +311,8 @@ UNSUPPORTED_BOARDS = [("comeet", r"comeet\.(?:co|com)\b"), ("workable", r"apply\
                       ("teamtailor", r"teamtailor\.com"), ("recruitee", r"recruitee\.com"),
                       ("personio", r"jobs\.personio\.(?:de|com)"), ("workday", r"myworkdayjobs\.com"),
                       ("icims", r"\.icims\.com"), ("jobvite", r"jobs\.jobvite\.com"),
-                      ("factorial", r"factorialhr\.com/ats|\.factorialhr\.com/job_posting")]
+                      ("factorial", r"factorialhr\.com/ats|\.factorialhr\.com/job_posting"),
+                      ("darwinbox", r"\.darwinbox\.in\b")]
 
 
 def unsupported_board(text):

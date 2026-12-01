@@ -129,7 +129,13 @@ def sg_report(query, siblings=False, fetcher=None, today=None, sleep=time.sleep,
 
     flags = []
     status = profile.get("status") or ""
-    if detail and status.lower() not in SG_LIVE:
+    if detail and "212(1)(d)" in status.lower():
+        flags.append({"flag": "dissolved under a scheme", "severity": "minor", "status": status,
+                      "rule": "Companies Act 1967 s.212(1)(d): the court dissolved the company without winding up, "
+                              "as the transferor in a scheme of reconstruction or amalgamation, so its business went "
+                              "to the transferee (often a group company abroad after a re-domicile); find the scheme "
+                              "in the transferee's register or court records. Not distress by itself"})
+    elif detail and status.lower() not in SG_LIVE:
         flags.append({"flag": "not live", "severity": "major", "status": status,
                       "rule": "ACRA shows the company as no longer live (struck off, in liquidation, dissolved, or "
                               "cancelled); check the date and reason in Bizfile"})

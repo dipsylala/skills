@@ -179,7 +179,9 @@ def fetch_bytes(url, user_agent, retries=2, auth=None, accept=None, limit=MAX_BO
                 time.sleep(2 * (attempt + 1))
                 continue
             raise FetchError(f"{e.reason} for {url}") from e
-        except (TimeoutError, ConnectionError, http.client.HTTPException) as e:  # read timeout, reset, cut-off body
+        # read timeout, reset, cut-off body; any other socket or TLS error (an OSError such as the FileNotFoundError
+        # ssl raised mid-stream on a 690-page SEBI PDF) must not end a whole verify-report run
+        except (OSError, http.client.HTTPException) as e:
             if attempt < retries:
                 time.sleep(2 * (attempt + 1))
                 continue

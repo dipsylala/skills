@@ -24,9 +24,9 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import mrlib  # noqa: E402
 from mrlib import common, documents, gleif, registers, screening, sec, uk, us, verify, web  # noqa: E402
-from mrlib.registers import au, br, ca, chz, dk, es, fi, fr, hk, ie, il, lu, mx, no, sg, vat  # noqa: E402
+from mrlib.registers import au, br, ca, chz, dk, es, fi, fr, hk, ie, il, ind, lu, mx, no, sg, vat  # noqa: E402
 
-MRLIB_VERSION = "7"  # bump with mrlib.VERSION whenever the two change together
+MRLIB_VERSION = "8"  # bump with mrlib.VERSION whenever the two change together
 
 
 def check_mrlib():
@@ -166,6 +166,11 @@ def main(argv=None):
                                        "register only")
     s.add_argument("--name", help="also search the CNBV register for this name")
 
+    s = sub.add_parser("ind", help="India: IBBI insolvency announcements (debtor or applicant) and SEBI "
+                                   "enforcement orders, by name")
+    s.add_argument("names", nargs="+", help="the company's current and former names, such as \"Zepto\" "
+                                            "\"Kiranakart Technologies\"")
+
     s = sub.add_parser("au", help="Australia: ASIC company dataset (status, type, dates, former names), ABN Lookup "
                                   "(ABN status, GST, business names, former entity names), banned and licensee "
                                   "registers, with status, renamed and moved-ABN flags")
@@ -240,6 +245,8 @@ def main(argv=None):
 
     s = sub.add_parser("pdf-text", help="print the text layer of a PDF made by software, such as an electronically filed form")
     s.add_argument("pdf", help="a PDF url (a Companies House document?format=pdf link works) or a local file")
+    s.add_argument("--pages", help="print only these pages, one record each, such as 580-586 (numbered as a PDF "
+                                   "reader numbers them, which is often not the printed page number)")
 
     s = sub.add_parser("verify-report", help="check every red flag's quote in source reports against its cited pages")
     s.add_argument("targets", nargs="+", help="report files, or a run folder (every .md except dossier.md)")
@@ -354,6 +361,9 @@ def main(argv=None):
         elif a.cmd == "sg":
             for r in sg.sg_report(a.uen_or_name, a.siblings):
                 common.emit(r)
+        elif a.cmd == "ind":
+            for r in ind.ind_report(a.names):
+                common.emit(r)
         elif a.cmd == "mx":
             for r in mx.mx_report(a.rfc_or_name, a.name):
                 common.emit(r)
@@ -391,7 +401,7 @@ def main(argv=None):
                 with open(a.pdf, "rb") as f:
                     pdf = f.read()
             try:
-                for r in documents.pdf_text_records(pdf, a.pdf):
+                for r in documents.pdf_text_records(pdf, a.pdf, documents.parse_pages(a.pages) if a.pages else None):
                     common.emit(r)
             except ValueError as e:
                 common.emit({"type": "error", "source": a.pdf, "error": str(e)})
