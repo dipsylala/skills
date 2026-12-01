@@ -3,6 +3,7 @@
 import http.client
 import os
 import re
+import urllib.parse
 from . import common, documents
 from .registers import no
 
@@ -24,10 +25,35 @@ _BOT_CHECK_RE = re.compile(r"<title>\s*(just a moment|attention required|radware
 _INLINE_FETCH_RE = re.compile(r"(?is)<script\b(?![^>]*\bsrc=)[^>]*>(?:(?!</script).)*?"
                               r"(?:\bfetch\s*\(|XMLHttpRequest|\$\.(?:ajax|getJSON)\s*\(|\baxios\.)")
 _QUOTED_RE = re.compile(r"[\"“](.+?)[\"”]|`([^`]+)`")
+# a label with more words before its colon, on a line of its own:
+# "Quote, from mr.py pdf-text page 5 as extracted (`mr.py quote-check` found it):"
+_LOOSE_QUOTE_LINE_RE = re.compile(r"(?m)^[\s>*_-]*\**Quote\b(?!-)[^\n\"“]*?:\s*(.+)", re.I)
+# a local file a flag cites (a register document the user downloaded): a file: URL, a Windows path, a path under the
+# run folder's downloads/, or any path in backticks
+_DOC_EXT = r"\.(?:pdf|html?|txt|xml|json|jsonl)"
+_LOCAL_RE = re.compile(r"`([^`\n]+" + _DOC_EXT + r")`|\bfile:/*([^\s<>\"'`]+" + _DOC_EXT + r")"
+                       r"|(?<![\w/:])((?:[A-Za-z]:[\\/]|downloads[\\/])[^\s<>\"'`|()]+" + _DOC_EXT + r")", re.I)
 
 
-def parse_red_flags(markdown):
-    """Red-flag items from a report: each with its title, URLs, and quote.
+def _local_files(text, base):
+    """Files the item cites that exist inside the report's folder (the run folder); nothing outside it is read."""
+    out = []
+    root = os.path.realpath(base)
+    for m in _LOCAL_RE.finditer(text):
+        raw = next(g for g in m.groups() if g)
+        if m.group(2) and re.match(r"[A-Za-z]:", raw) is None:
+            raw = "/" + raw  # file:///home/... keeps its leading slash
+        if raw.lower().startswith(("http://", "https://")):
+            continue
+        path = os.path.realpath(os.path.join(base, urllib.parse.unquote(raw)))
+        if os.path.isfile(path) and os.path.commonpath([root, path]) == root and path not in out:
+            out.append(path)
+    return out
+
+
+def parse_red_flags(markdown, base=None):
+    """Red-flag items from a report: each with its title, URLs, and quote; with `base`
+    (the report's folder), also the local files it cites inside that folder.
 
     The section starts at a 'Red flags' heading or bold label and ends at the next
     heading or bold section label; items are top-level numbered or bulleted lines,
@@ -56,13 +82,15 @@ def parse_red_flags(markdown):
             continue
         title = re.search(r"\*\*(.+?)\*\*", block[0])
         quote = None
-        m = _QUOTE_LINE_RE.search(text)
+        m = _QUOTE_LINE_RE.search(text) or _LOOSE_QUOTE_LINE_RE.search(text)
         if m:
             q = _QUOTED_RE.search(m.group(1))
             quote = (q.group(1) or q.group(2)) if q else m.group(1).strip()
         urls = list(dict.fromkeys(u.rstrip(".,;:") for u in _URL_RE.findall(text)))
-        flags.append({"index": n, "title": title.group(1) if title else block[0][:120].strip(),
-                      "urls": urls, "quote": quote})
+        flag = {"index": n, "title": title.group(1) if title else block[0][:120].strip(), "urls": urls, "quote": quote}
+        if base is not None:
+            flag["files"] = _local_files(text, base)
+        flags.append(flag)
     return flags
 
 
@@ -97,7 +125,13 @@ def verify_reports(paths, user_agent, fetcher=None):
     def page_text(url):
         if url not in pages:
             try:
-                body = fetcher(url)  # bytes from the default fetcher; tests may pass text
+                if url.startswith(("http://", "https://")):
+                    body = fetcher(url)  # bytes from the default fetcher; tests may pass text
+                else:  # a local file the flag cites, inside the run folder
+                    with open(url, "rb") as f:
+                        body = f.read(common.MAX_BODY + 1)
+                    if len(body) > common.MAX_BODY:
+                        raise common.FetchError(f"file larger than {common.MAX_BODY} bytes")
                 if body.lstrip()[:5] in (b"%PDF-", "%PDF-"):
                     # a PDF made by software has a text layer to search; a scan has none
                     pdf = body if isinstance(body, bytes) else body.encode("latin-1", "replace")
@@ -122,16 +156,20 @@ def verify_reports(paths, user_agent, fetcher=None):
     for path in paths:
         report = pathlib_name(path)
         with open(path, encoding="utf-8", errors="replace") as f:
-            flags = parse_red_flags(f.read())
+            flags = parse_red_flags(f.read(), os.path.dirname(os.path.abspath(path)))
         for flag in flags:
+            files = flag.pop("files")
             record = {"type": "red_flag_check", "report": report, **flag}
-            if not flag["quote"] or not flag["urls"]:
+            if files:
+                record["files"] = files
+            sources = flag["urls"] + files
+            if not flag["quote"] or not sources:
                 record["result"] = "no_quote" if not flag["quote"] else "no_url"
                 totals[record["result"]] += 1
                 yield record
                 continue
             errors, pdfs, shells = [], [], []
-            for url in flag["urls"]:
+            for url in sources:
                 status, text = page_text(url)
                 if status == "js":
                     shells.append(url)
@@ -154,14 +192,15 @@ def verify_reports(paths, user_agent, fetcher=None):
                     totals["confirmed"] += 1
                     break
             else:
-                if shells and len(shells) + len(pdfs) + len(errors) == len(flag["urls"]):
+                if shells and len(shells) + len(pdfs) + len(errors) == len(sources):
                     record.update(result="js_page", js_pages=shells,
                                   note="the cited page is built by JavaScript, so its data is not in the fetched HTML; "
                                        "open it in a browser and check the quote there")
                     totals["js_page"] += 1
-                elif pdfs and len(pdfs) + len(errors) == len(flag["urls"]):
+                elif pdfs and len(pdfs) + len(errors) == len(sources):
                     record.update(result="no_text_layer", pdfs=pdfs,
-                                  note="the cited page is a PDF with no text to search (often a scan); read it yourself")
+                                  note="the cited page is a PDF with no text to search (often a scan, or encrypted: "
+                                       "mr.py pdf-text says which); read it yourself")
                     totals["no_text_layer"] += 1
                 elif errors and all("larger than" in e for e in errors):
                     record.update(result="too_large", errors=errors,
@@ -169,7 +208,7 @@ def verify_reports(paths, user_agent, fetcher=None):
                                        "Centrale des Bilans files); check the quote against the run folder's extract "
                                        "with mr.py quote-check <extract file> \"<quote>\"")
                     totals["too_large"] += 1
-                elif errors and len(errors) == len(flag["urls"]):
+                elif errors and len(errors) == len(sources):
                     no_contact = all("needs --user-agent" in e for e in errors)
                     record.update(result="unreachable", errors=errors,
                                   note="sec.gov pages need the SEC contact: rerun with --user-agent (it is sent to "

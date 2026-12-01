@@ -3597,5 +3597,60 @@ class IndiaRunFixes(unittest.TestCase):
                          "darwinbox")
 
 
+def two_page_pdf(encrypt=None):
+    """Page 1 has a text layer; page 2 has none (a scanned page). With `encrypt`, a trailer naming that dictionary."""
+    content = b"BT /F1 12 Tf 1 0 0 1 72 700 Tm (Disposal of assets 31,812) Tj ET"
+    objs = [b"<< /Type /Catalog /Pages 2 0 R >>",
+            b"<< /Type /Pages /Kids [3 0 R 5 0 R] /Count 2 >>",
+            b"<< /Type /Page /Parent 2 0 R /Resources << /Font << /F1 6 0 R >> >> /Contents 4 0 R >>",
+            b"<< /Length %d >>\nstream\n" % len(content) + content + b"\nendstream",
+            b"<< /Type /Page /Parent 2 0 R >>",
+            b"<< /Type /Font /Subtype /Type1 >>"]
+    if encrypt:
+        objs.append(encrypt)
+    body = b"%PDF-1.7\n" + b"".join(b"%d 0 obj\n" % (i + 1) + o + b"\nendobj\n" for i, o in enumerate(objs))
+    trailer = b"trailer\n<< /Root 1 0 R" + (b" /Encrypt %d 0 R" % len(objs) if encrypt else b"") + b" >>\n%%EOF"
+    return body + trailer
+
+
+class NewZealandRunFixes(unittest.TestCase):
+    def test_encrypted_pdf_is_named_not_misreported(self):
+        pdf = two_page_pdf(b"<< /Filter /Standard /V 5 /R 6 /Length 256 >>")
+        [r] = documents.pdf_text_records(pdf, "fs.pdf")
+        self.assertEqual((r["type"], r["handler"], r["version"], r["revision"]), ("pdf_encrypted", "Standard", 5, 6))
+        with self.assertRaises(ValueError):
+            documents.pdf_pages(pdf)
+        self.assertEqual(documents.pdf_plain_text(pdf), "")
+        self.assertIsNone(documents.pdf_encryption(two_page_pdf()))
+
+    def test_pages_without_text_are_named(self):
+        [r] = documents.pdf_text_records(two_page_pdf(), "fs.pdf")
+        self.assertEqual((r["type"], r["pages_without_text"]), ("pdf_text", "2"))
+        p1, p2 = documents.pdf_text_records(two_page_pdf(), "fs.pdf", pages={1, 2})
+        self.assertNotIn("no_text_layer", p1)
+        self.assertTrue(p2["no_text_layer"])
+        self.assertEqual(documents._page_ranges([1, 2, 3, 7, 9, 10]), "1-3,7,9-10")
+
+    def test_verify_report_checks_a_cited_local_file_and_a_labelled_quote(self):
+        with tempfile.TemporaryDirectory() as d:
+            os.makedirs(os.path.join(d, "run", "downloads", "nz-fs"))
+            with open(os.path.join(d, "run", "downloads", "nz-fs", "fs24.pdf"), "wb") as f:
+                f.write(two_page_pdf())
+            with open(os.path.join(d, "outside.txt"), "w", encoding="utf-8") as f:
+                f.write("Disposal of assets 31,812")
+            path = os.path.join(d, "run", "financials.md")
+            with open(path, "w", encoding="utf-8") as f:
+                f.write("## Red flags\n"
+                        "1. **Write-off.** Register documents list; local copy downloads/nz-fs/fs24.pdf\n"
+                        '   Quote, from mr.py pdf-text page 1 as extracted (`mr.py quote-check` found it):"Disposal of assets 31,812"\n'
+                        "2. **Outside the run folder.** `../outside.txt`\n"
+                        '   Quote: "Disposal of assets 31,812"\n')
+            out = list(verify.verify_reports([path], None, fetcher=lambda u: self.fail(u)))
+        first, second = out[0], out[1]
+        self.assertEqual(first["result"], "confirmed")
+        self.assertTrue(first["matched_url"].endswith("fs24.pdf"))
+        self.assertEqual(second["result"], "no_url")  # a file outside the report's folder is never read
+
+
 if __name__ == "__main__":
     unittest.main()
