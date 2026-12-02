@@ -135,6 +135,8 @@ def late_filing(item, company_type, incorporated=None, first_made_up=None, ref_d
                     "description": describe_filing(item)}
         return None
     elif form == "AA" and values.get("made_up_date"):  # not AAMD: amended accounts have no deadline of their own
+        if company_type == "oversea-company":
+            return None  # its deadline runs from the accounts' publication at home, which the register does not show
         due, rule = accounts_due(_date(values["made_up_date"]), company_type, incorporated, first_made_up,
                                  ref_date_changes)
         if filed > due:
@@ -337,7 +339,10 @@ def ch_report(number, ch, max_filings=200, today=None, list_filings=25):
            "major_flags": counts["major"] + overdue, "minor_late_filings": counts["minor"],
            "minor_late_filings_last_24_months": counts["minor_last_24_months"],
            "note": ("minor flags are officer, PSC, confirmation-statement and overseas-registration filings made late: register "
-                    "housekeeping, worth reporting as a red flag only as a pattern (several in two years)")}
+                    "housekeeping, worth reporting as a red flag only as a pattern (several in two years)"),
+           **({"accounts_lateness": "not assessed: an overseas company files its home-country accounts, whose UK "
+                                    "deadline runs from their publication in the home country, which the register does "
+                                    "not show"} if p.get("type") == "oversea-company" else {})}
 
 
 # ---------------------------------------------------------- UK accounts ----

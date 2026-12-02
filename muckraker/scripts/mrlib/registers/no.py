@@ -323,13 +323,20 @@ def find_quote(page, quote):
     if re.search(r"<[A-Za-z/][^>]*>", quote):
         parts = [p.lower().translate(_QUOTE_CHARS) for p in (common.text_of(x) for x in re.split(r"<[^>]+>", quote)) if p]
         return _find_in_order(page, parts, window=1500), 1500
+    pairs = re.findall(r'"[^"\n]+"\s*:\s*(?:"([^"\n]*)"|([^\s,{}\[\]"]+))', quote)
+    if pairs:  # JSON quoted with its keys ("status": "ACTIVE"): the page text holds the values only
+        parts = [(s or bare).lower().translate(_QUOTE_CHARS) for s, bare in pairs if (s or bare).strip()]
+        return _find_in_order(page, parts, window=1500), 1500
     needle = re.sub(r"\s+", " ", quote.replace("|", " ")).strip().lower().translate(_QUOTE_CHARS)
     pos = page.find(needle)
     if pos >= 0:
         return pos, len(needle)
-    tokens = [t for t in re.split(r"[\s|]+", needle) if t]
+    # a word's trailing punctuation is the quote's, not always the page's: a sentence cut short at "resolved," gets a
+    # full stop in the report
+    tokens = [t.rstrip(".,;:") or t for t in re.split(r"[\s|]+", needle) if t]
     if tokens:  # table quotes: allow anything non-alphanumeric between the cells
-        m = re.search(r"\W+".join(re.escape(t) for t in tokens), page)
+        # a character the quote lost in copying (U+FFFD for a curly apostrophe) matches any one character
+        m = re.search(r"\W+".join(re.escape(t).replace("�", ".") for t in tokens), page)
         if m:
             return m.start(), m.end() - m.start()
     return -1, 0

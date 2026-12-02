@@ -1,5 +1,6 @@
 """PDF handling: text layers, scanned pages as images."""
 
+import base64
 import os
 import re
 import struct
@@ -316,6 +317,28 @@ MAX_PDF_DECODED = common.MAX_BODY  # decompressed bytes across all of a PDF's st
 _PDF_NOT_TEXT_RE = re.compile(rb"/Subtype\s*/(?:Image|Type1C|CIDFontType0C|OpenType)\b|/Length[123]\b")
 
 
+_PDF_TEXT_FILTERS = {b"FlateDecode", b"ASCII85Decode", b"ASCIIHexDecode"}
+
+
+def _pdf_filters(d):
+    """A stream's filter names in the order they apply: `/Filter /FlateDecode` or `/Filter [/A85 /Flate]`."""
+    m = re.search(rb"/Filter\s*(\[[^\]]*\]|/\w+)", d)
+    return re.findall(rb"/(\w+)", m.group(1)) if m else []
+
+
+def _pdf_ascii85(data):
+    """ASCII85 data as bytes (Adobe's form, ending in ~>), or None when it does not decode."""
+    if data is None:
+        return None
+    body = re.sub(rb"\s", b"", data)
+    body = body[2:] if body.startswith(b"<~") else body
+    body = body[:body.find(b"~>")] if b"~>" in body else body
+    try:
+        return base64.a85decode(body)
+    except ValueError:
+        return None
+
+
 def _pdf_objects(pdf):
     """Object number -> (dictionary bytes, decoded stream bytes or None). Raises
     ValueError when the PDF holds too many objects or its streams decompress to
@@ -331,20 +354,30 @@ def _pdf_objects(pdf):
             continue
         d, data = body[:split.start()], body[split.end():]
         data = data[:data.rfind(b"endstream")].rstrip(b"\r\n")
+        filters = _pdf_filters(d)
         if _PDF_NOT_TEXT_RE.search(d):  # images and embedded font programs hold no text: skip them
             data = None
-        elif re.search(rb"/Filter\s*/FlateDecode\b", d):
-            z = zlib.decompressobj()
-            cap = min(MAX_PAGE_BITMAP, MAX_PDF_DECODED - decoded + 1)
-            try:
-                data = z.decompress(data, cap)
-            except zlib.error:
-                data = None
-            if z.unconsumed_tail:
-                raise ValueError("a stream decompresses to more than a page's worth of data" if cap == MAX_PAGE_BITMAP
-                                 else f"the PDF's streams decompress to more than {MAX_PDF_DECODED} bytes")
-        elif re.search(rb"/Filter", d):
-            data = None
+        elif filters and not set(filters) <= _PDF_TEXT_FILTERS:
+            data = None  # an image or LZW filter: nothing this reader decodes
+        else:
+            # filters apply in order: ReportLab writes [/ASCII85Decode /FlateDecode]
+            for name in filters:
+                if name == b"ASCII85Decode":
+                    data = _pdf_ascii85(data)
+                elif name == b"ASCIIHexDecode":
+                    data = bytes.fromhex(re.sub(rb"[^0-9A-Fa-f]", b"", data.split(b">")[0]).decode().ljust(2, "0")) \
+                        if data is not None else None
+                elif data is not None:  # FlateDecode
+                    z = zlib.decompressobj()
+                    cap = min(MAX_PAGE_BITMAP, MAX_PDF_DECODED - decoded + 1)
+                    try:
+                        data = z.decompress(data, cap)
+                    except zlib.error:
+                        data = None
+                    if z.unconsumed_tail:
+                        raise ValueError("a stream decompresses to more than a page's worth of data"
+                                         if cap == MAX_PAGE_BITMAP
+                                         else f"the PDF's streams decompress to more than {MAX_PDF_DECODED} bytes")
         if data:
             decoded += len(data)
             if decoded > MAX_PDF_DECODED:

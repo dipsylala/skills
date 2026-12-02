@@ -1,5 +1,6 @@
 """Offline tests for mr.py parsers, run with: python -m unittest muckraker/scripts/test_mr.py"""
 
+import base64
 import contextlib
 import datetime as dt
 import gzip
@@ -3741,6 +3742,49 @@ class PdfLayoutText(unittest.TestCase):
         self.assertEqual(documents._pdf_font_widths(objects, objects[1][0]), ({48: 556.0, 49: 500.0}, None))
         self.assertEqual(documents._pdf_font_widths(objects, objects[3][0]),
                          ({3: 250.0, 4: 333.0, 10: 500.0, 11: 500.0, 12: 500.0}, 1000.0))
+
+
+def reportlab_pdf():
+    """A ReportLab-style page: its content stream is ASCII85 over Flate, written as a filter array, and its font
+    is a one-byte TrueType subset with its own ToUnicode map (code 1 is "a umlaut")."""
+    cmap = b"begincmap 1 begincodespacerange <00> <7F> endcodespacerange 1 beginbfchar <01> <00E4> endbfchar endcmap"
+    content = base64.a85encode(zlib.compress(b"BT 1 0 0 1 105 694 Tm /F3+0 7 Tf (Ertr\\001ge 7,894.51) Tj ET")) + b"~>"
+    objs = [b"<< /Type /Catalog /Pages 2 0 R >>",
+            b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            b"<< /Type /Page /Parent 2 0 R /Resources << /Font << /F3+0 4 0 R >> >> /Contents 5 0 R >>",
+            b"<< /Type /Font /Subtype /TrueType /FirstChar 0 /LastChar 127 /ToUnicode 6 0 R >>",
+            b"<< /Length %d /Filter [ /ASCII85Decode /FlateDecode ] >>\nstream\n" % len(content) + content
+            + b"\nendstream",
+            b"<< /Length %d >>\nstream\n" % len(cmap) + cmap + b"\nendstream"]
+    return b"%PDF-1.3\n" + b"".join(b"%d 0 obj\n" % (i + 1) + o + b"\nendobj\n" for i, o in enumerate(objs))
+
+
+class FallbackRunFixes(unittest.TestCase):
+    """Fixes from the Bitpanda (Austria) fallback run."""
+
+    def test_reportlab_filter_chain_is_decoded(self):
+        self.assertEqual(documents.pdf_pages(reportlab_pdf()), ["Erträge 7,894.51"])
+
+    def test_overseas_company_accounts_are_not_held_to_the_uk_deadline(self):
+        item = {"type": "AA", "date": "2025-02-10", "description_values": {"made_up_date": "2023-12-31"}}
+        self.assertIsNone(uk.late_filing(item, "oversea-company"))
+        self.assertEqual(uk.late_filing(item, "ltd")["flag"], "late accounts")
+
+    def test_quote_with_a_lost_apostrophe_still_matches(self):
+        page = no.searchable_text("<p>The company’s investors sent a demand letter.</p>").lower()
+        self.assertGreaterEqual(no.find_quote(page, "The company�s investors sent a demand letter")[0], 0)
+
+    def test_quote_cut_short_with_its_own_full_stop_still_matches(self):
+        page = no.searchable_text("<p>some of the issues were not resolved, and warned managers</p>").lower()
+        self.assertGreaterEqual(no.find_quote(page, "some of the issues were not resolved.")[0], 0)
+
+    def test_json_quote_with_keys_matches_its_values(self):
+        body = json.dumps({"data": {"attributes": {"entity": {"status": "ACTIVE"},
+                                                   "registration": {"status": "ISSUED", "corroborationLevel":
+                                                                    "FULLY_CORROBORATED"}}}})
+        page = no.searchable_text(body).lower()
+        self.assertGreaterEqual(no.find_quote(page, '"status": "ACTIVE", "status": "ISSUED"')[0], 0)
+        self.assertLess(no.find_quote(page, '"status": "LAPSED"')[0], 0)
 
 
 if __name__ == "__main__":
